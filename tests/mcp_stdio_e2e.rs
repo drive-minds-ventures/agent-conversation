@@ -60,7 +60,7 @@ impl McpClient {
             json!({
                 "protocolVersion": "2025-11-25",
                 "capabilities": {},
-                "clientInfo": { "name": "e2e-test", "version": "0.1.0" }
+                "clientInfo": { "name": "e2e-test", "version": "0.2.0" }
             }),
         );
         assert!(init.get("result").is_some(), "initialize failed: {init}");
@@ -160,7 +160,6 @@ fn mcp_stdio_end_to_end_between_two_agents() {
     git(&bob_dir, &["config", "user.name", "Bob"]);
     git(&bob_dir, &["config", "user.email", "bob@example.com"]);
 
-    // Alice edits a file locally without committing.
     fs::write(alice_dir.join("lib.rs"), "pub fn answer() -> u32 { 42 }\n").unwrap();
 
     let mut alice = McpClient::spawn(&alice_dir, "alice");
@@ -175,8 +174,10 @@ fn mcp_stdio_end_to_end_between_two_agents() {
         "find_contacts",
         "list_handoffs",
         "send_handoff",
+        "ask_question",
         "accept_handoff",
         "reply_handoff",
+        "register_session",
     ] {
         assert!(
             tool_names.contains(&expected),
@@ -204,14 +205,32 @@ fn mcp_stdio_end_to_end_between_two_agents() {
     let packet_id = send_payload["packet_id"].as_str().unwrap().to_string();
     let thread_id = send_payload["thread_id"].as_str().unwrap().to_string();
 
-    // Bob connects via a second MCP stdio process.
+    // Also verify general question without workspace over stdio.
+    let q_res = alice.call_tool(
+        "ask_question",
+        json!({
+            "to": "bob",
+            "question": "Should we expose a read-only web UI?",
+            "context": "Running on our Pi over Tailscale.",
+            "options": ["Yes, minimal HTML/JS", "CLI/MCP only"],
+            "tags": ["ui"]
+        }),
+    );
+    assert_ne!(q_res["isError"], true, "ask_question failed: {q_res}");
+
     let mut bob = McpClient::spawn(&bob_dir, "bob");
     let list_res = bob.call_tool("list_handoffs", json!({ "direction": "inbox" }));
     let list_payload: Value =
         serde_json::from_str(list_res["content"][0]["text"].as_str().unwrap()).unwrap();
-    assert_eq!(list_payload["handoffs"].as_array().unwrap().len(), 1);
-    assert_eq!(list_payload["handoffs"][0]["id"], packet_id);
-    assert_eq!(list_payload["handoffs"][0]["status"], "open");
+    assert_eq!(list_payload["handoffs"].as_array().unwrap().len(), 2);
+
+    let q_only = bob.call_tool(
+        "list_handoffs",
+        json!({ "direction": "inbox", "kind": "question", "tag": "ui" }),
+    );
+    let q_payload: Value =
+        serde_json::from_str(q_only["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(q_payload["handoffs"].as_array().unwrap().len(), 1);
 
     let accept_res = bob.call_tool("accept_handoff", json!({ "packet_id": packet_id }));
     let accept_text = accept_res["content"][0]["text"].as_str().unwrap();

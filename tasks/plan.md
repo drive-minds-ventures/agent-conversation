@@ -1,23 +1,16 @@
-# Implementation Plan: `agent-relay` V1
+# Implementation Plan: `agent-relay` V2
 
-Source spec: [SPEC.md](../SPEC.md)
+Source spec: [SPEC-v2-pi-http.md](../SPEC-v2-pi-http.md) (delta on [SPEC.md](../SPEC.md))
 
 ## Overview
-Build a minimal, static Rust MCP server (`agent-relay`) implementing Git-ref handoff storage, secret scanning/redaction, untrusted-context response framing, `doctor` diagnostics, a companion `SKILL.md`, and complete Raspberry Pi + coding-agent setup documentation.
+Add general-purpose, repo-optional context exchange (`handoff`, `question`, `note`), active session presence (`register_session`), an embedded SQLite + Streamable HTTP MCP server (`serve-http`), per-user hashed Bearer token CLI (`user add|list|rotate|revoke`), and a minimal token-gated read-only Web Inbox—all in one Rust binary that runs cleanly on a Raspberry Pi.
 
 ## Architecture Decisions
-- `RelayStore` trait + `StoreBackend` enum seam keeps V1 (`GitRefStore`) cleanly decoupled from V2 (`PiHttpStore`).
-- Official `rmcp 3.17` without `chrono` keeps dependencies minimal and patched.
-- Orphan 1-file commits under `refs/agent-relay/{packets,events}/*` eliminate merge conflicts and leave working trees and `refs/heads/*` untouched.
-- `git ls-remote` before `git fetch` distinguishes fresh empty remotes from genuine offline/auth failures without brittle stderr parsing.
+- Strict 1:1 person-to-person isolation (`from == actor || to == actor`) on every HTTP/SQLite read, accept, and reply.
+- Zero outbound webhooks (`reqwest` not needed).
+- `std::sync::Mutex<Connection>` in `SqliteStore` with synchronous helpers so no lock guard is ever held across `.await`.
+- Axum auth middleware injects `AuthenticatedUser(RelayId)` into request extensions; `rmcp` forwards `http::request::Parts` into tool `RequestContext`.
+- Web Inbox uses separate static files (`index.html`, `style.css`, `app.js`), strict CSP, and `textContent`-only DOM construction.
 
 ## Task List
-See [todo.md](./todo.md) for the ordered checklist, acceptance criteria, and verification checkpoints.
-
-## Risks and Mitigations
-| Risk | Impact | Mitigation |
-| --- | --- | --- |
-| Secret accidentally pushed to shared Git remote | High | Scan every text field; reject by default; never log matched values |
-| Prompt injection via received handoff | High | Wrap `accept_handoff` output in neutralized `UNTRUSTED_HANDOFF_CONTEXT` delimiters; never auto-run commands or apply diffs |
-| Silent local-only ref on push failure | Med | Delete local ref if `git push` fails and return explicit git error |
-| `rmcp::schemars` proc-macro path mismatch | Low | Use `#[schemars(crate = "rmcp::schemars")]` or add direct `schemars = "1"` if compiler requires it |
+See [todo.md](./todo.md) for the ordered checklist.

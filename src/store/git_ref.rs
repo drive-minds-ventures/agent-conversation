@@ -9,8 +9,8 @@ use tokio::process::Command;
 
 use crate::model::{
     Contact, Direction, DoctorReport, HandoffEnvelope, HandoffEvent, HandoffStatus, ListFilter,
-    MAX_DIFF_BYTES, PacketWithStatus, RelayError, RelayId, WorkspaceAlignment, WorkspaceRef,
-    normalize_handle, sanitize_remote_url, slugify_handle,
+    MAX_DIFF_BYTES, PacketWithStatus, RelayError, RelayId, SessionPresence, WorkspaceAlignment,
+    WorkspaceRef, normalize_handle, sanitize_remote_url, slugify_handle,
 };
 use crate::store::{GetResult, ListResult, RelayStore};
 
@@ -158,7 +158,6 @@ impl GitRefStore {
 
         let refspec = format!("{ref_name}:{ref_name}");
         if let Err(push_err) = self.run_git(&["push", &self.remote, &refspec], None).await {
-            // Never leave a local ref masquerading as a delivered handoff.
             let _ = self.run_git(&["update-ref", "-d", ref_name], None).await;
             return Err(push_err);
         }
@@ -261,7 +260,6 @@ impl GitRefStore {
             }
         }
 
-        // ULID packet IDs sort chronologically; newest first for inbox ergonomics.
         packets.sort_by(|a, b| b.envelope.id.cmp(&a.envelope.id));
         Ok(packets)
     }
@@ -269,7 +267,6 @@ impl GitRefStore {
     async fn load_contacts_all(&self) -> Result<Vec<Contact>, RelayError> {
         let mut by_handle: BTreeMap<RelayId, Contact> = BTreeMap::new();
 
-        // 1. Optional `.relay/contacts.json` takes precedence for handles/aliases.
         let contacts_path = self.repo_root.join(".relay").join("contacts.json");
         if contacts_path.is_file() {
             let raw = std::fs::read_to_string(&contacts_path)?;
@@ -286,12 +283,12 @@ impl GitRefStore {
                         email: entry.email.map(|e| e.trim().to_ascii_lowercase()),
                         aliases: entry.aliases,
                         source: "contacts.json".to_string(),
+                        active_sessions: Vec::new(),
                     },
                 );
             }
         }
 
-        // 2. Merge recent git log authors (ignore errors on unborn repos).
         if let Ok(out) = self
             .run_git(&["log", "--format=%an|%ae", "-n", "500"], None)
             .await
@@ -324,6 +321,7 @@ impl GitRefStore {
                         email: (!email.is_empty()).then_some(email),
                         aliases: Vec::new(),
                         source: "git-log".to_string(),
+                        active_sessions: Vec::new(),
                     });
                 }
             }
@@ -413,7 +411,10 @@ impl RelayStore for GitRefStore {
         Ok(exact)
     }
 
-    async fn capture_workspace(&self, include_diff: bool) -> Result<WorkspaceRef, RelayError> {
+    async fn capture_workspace(
+        &self,
+        include_diff: bool,
+    ) -> Result<Option<WorkspaceRef>, RelayError> {
         let repo = self.remote_url().await?;
         let branch = self.head_branch().await;
         let base_sha = self
@@ -436,19 +437,19 @@ impl RelayStore for GitRefStore {
             None
         };
 
-        Ok(WorkspaceRef {
+        Ok(Some(WorkspaceRef {
             repo,
             branch,
             base_sha,
             diff,
             repro_command: None,
-        })
+        }))
     }
 
     async fn check_alignment(
         &self,
         target: &WorkspaceRef,
-    ) -> Result<WorkspaceAlignment, RelayError> {
+    ) -> Result<Option<WorkspaceAlignment>, RelayError> {
         let local_repo = self.remote_url().await?;
         let local_branch = self.head_branch().await;
         let local_sha = self
@@ -485,18 +486,24 @@ impl RelayStore for GitRefStore {
             );
         }
 
-        Ok(WorkspaceAlignment {
+        Ok(Some(WorkspaceAlignment {
             repo_matches,
             branch_matches,
             sha_matches,
             local_branch,
             local_sha,
             notes,
-        })
+        }))
     }
 
-    async fn put_packet(&self, env: &HandoffEnvelope) -> Result<(), RelayError> {
-        if let Some(ref diff) = env.workspace.diff
+    async fn put_packet(&self, actor: &RelayId, env: &HandoffEnvelope) -> Result<(), RelayError> {
+        if &env.from != actor {
+            return Err(RelayError::Forbidden(
+                "cannot send packet as another user".to_string(),
+            ));
+        }
+        if let Some(ws) = &env.workspace
+            && let Some(ref diff) = ws.diff
             && diff.len() > MAX_DIFF_BYTES
         {
             return Err(RelayError::DiffTooLarge(diff.len()));
@@ -508,7 +515,12 @@ impl RelayStore for GitRefStore {
             .await
     }
 
-    async fn put_event(&self, evt: &HandoffEvent) -> Result<(), RelayError> {
+    async fn put_event(&self, actor: &RelayId, evt: &HandoffEvent) -> Result<(), RelayError> {
+        if &evt.actor != actor {
+            return Err(RelayError::Forbidden(
+                "cannot record event as another user".to_string(),
+            ));
+        }
         let ref_name = format!("{EVENTS_PREFIX}/{}/{}", evt.packet_id, evt.id);
         let msg = format!("relay-event:{}/{:?}", evt.packet_id, evt.status);
         let bytes = serde_json::to_vec_pretty(evt)?;
@@ -516,9 +528,12 @@ impl RelayStore for GitRefStore {
             .await
     }
 
-    async fn list_packets(&self, filter: ListFilter) -> Result<ListResult, RelayError> {
+    async fn list_packets(
+        &self,
+        actor: &RelayId,
+        filter: ListFilter,
+    ) -> Result<ListResult, RelayError> {
         let sync_warning = self.sync_relay_refs().await;
-        let me = self.current_user().await?;
         let limit = if filter.limit == 0 {
             20
         } else {
@@ -530,11 +545,18 @@ impl RelayStore for GitRefStore {
             .await?
             .into_iter()
             .filter(|p| match filter.direction {
-                Direction::Inbox => p.envelope.to == me,
-                Direction::Sent => p.envelope.from == me,
+                Direction::Inbox => &p.envelope.to == actor,
+                Direction::Sent => &p.envelope.from == actor,
                 Direction::All => true,
             })
+            .filter(|p| filter.kind.is_none_or(|k| p.envelope.kind == k))
             .filter(|p| filter.status.is_none_or(|s| p.status == s))
+            .filter(|p| {
+                filter
+                    .tag
+                    .as_ref()
+                    .is_none_or(|tag| p.envelope.tags.contains(tag))
+            })
             .filter(|p| {
                 filter
                     .thread_id
@@ -550,7 +572,7 @@ impl RelayStore for GitRefStore {
         })
     }
 
-    async fn get_packet(&self, id: &RelayId) -> Result<GetResult, RelayError> {
+    async fn get_packet(&self, _actor: &RelayId, id: &RelayId) -> Result<GetResult, RelayError> {
         let sync_warning = self.sync_relay_refs().await;
         let packet = self
             .load_all_packets_local()
@@ -562,6 +584,14 @@ impl RelayStore for GitRefStore {
             packet,
             sync_warning,
         })
+    }
+
+    async fn register_session(
+        &self,
+        _actor: &RelayId,
+        _session: &SessionPresence,
+    ) -> Result<(), RelayError> {
+        Ok(())
     }
 
     async fn doctor(&self) -> Result<DoctorReport, RelayError> {

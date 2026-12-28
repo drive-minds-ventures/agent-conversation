@@ -101,12 +101,16 @@ pub fn scan_envelope(env: &HandoffEnvelope) -> Vec<SecretFinding> {
     for item in &env.open_questions {
         scan_text("open_questions", item, &mut findings);
     }
-    scan_text("next_action", &env.next_action, &mut findings);
-    if let Some(diff) = &env.workspace.diff {
-        scan_text("workspace.diff", diff, &mut findings);
+    if let Some(next_action) = &env.next_action {
+        scan_text("next_action", next_action, &mut findings);
     }
-    if let Some(repro) = &env.workspace.repro_command {
-        scan_text("workspace.repro_command", repro, &mut findings);
+    if let Some(ws) = &env.workspace {
+        if let Some(diff) = &ws.diff {
+            scan_text("workspace.diff", diff, &mut findings);
+        }
+        if let Some(repro) = &ws.repro_command {
+            scan_text("workspace.repro_command", repro, &mut findings);
+        }
     }
     findings
 }
@@ -139,12 +143,16 @@ pub fn scrub_envelope(
     for item in &mut env.open_questions {
         redact_text("open_questions", item, &mut findings);
     }
-    redact_text("next_action", &mut env.next_action, &mut findings);
-    if let Some(diff) = &mut env.workspace.diff {
-        redact_text("workspace.diff", diff, &mut findings);
+    if let Some(next_action) = &mut env.next_action {
+        redact_text("next_action", next_action, &mut findings);
     }
-    if let Some(repro) = &mut env.workspace.repro_command {
-        redact_text("workspace.repro_command", repro, &mut findings);
+    if let Some(ws) = &mut env.workspace {
+        if let Some(diff) = &mut ws.diff {
+            redact_text("workspace.diff", diff, &mut findings);
+        }
+        if let Some(repro) = &mut ws.repro_command {
+            redact_text("workspace.repro_command", repro, &mut findings);
+        }
     }
     Ok(findings)
 }
@@ -152,11 +160,12 @@ pub fn scrub_envelope(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{RelayId, SCHEMA_VERSION, WorkspaceRef};
+    use crate::model::{PacketKind, RelayId, SCHEMA_VERSION, WorkspaceRef};
 
     fn blank_envelope() -> HandoffEnvelope {
         HandoffEnvelope {
             schema_version: SCHEMA_VERSION,
+            kind: PacketKind::Handoff,
             id: RelayId::parse("01jabc1234567890abcdefghij").unwrap(),
             thread_id: RelayId::parse("01jabc0000000000thread0001").unwrap(),
             in_reply_to: None,
@@ -165,17 +174,18 @@ mod tests {
             created_at: "2026-12-28T15:00:00Z".to_string(),
             goal: "Refactor parser".to_string(),
             summary: "Extracted tokenizer helper and updated tests.".to_string(),
+            tags: vec![],
             decisions: vec!["Reuse std::str::split_once instead of adding a crate".to_string()],
             dead_ends: vec!["Tried nom, overkill for 2-token header".to_string()],
             open_questions: vec!["Should empty lines be skipped?".to_string()],
-            next_action: "Review diff and add empty-input test".to_string(),
-            workspace: WorkspaceRef {
+            next_action: Some("Review diff and add empty-input test".to_string()),
+            workspace: Some(WorkspaceRef {
                 repo: "https://github.com/org/repo.git".to_string(),
                 branch: "feat/parser".to_string(),
                 base_sha: "0123456789abcdef".to_string(),
                 diff: Some("diff --git a/src/lib.rs b/src/lib.rs\n+pub fn parse(s: &str) -> Option<(&str, &str)> { s.split_once(':') }\n".to_string()),
                 repro_command: Some("cargo test parser".to_string()),
-            },
+            }),
         }
     }
 
@@ -237,7 +247,7 @@ mod tests {
 
         for (expected_rule, secret) in cases {
             let mut env = blank_envelope();
-            env.workspace.diff = Some(format!("+{secret}\n"));
+            env.workspace.as_mut().unwrap().diff = Some(format!("+{secret}\n"));
 
             let err = scrub_envelope(&mut env, false).unwrap_err();
             match err {
@@ -253,7 +263,7 @@ mod tests {
                 redacted.iter().any(|f| f.rule == expected_rule),
                 "expected {expected_rule} in findings: {redacted:?}"
             );
-            let diff = env.workspace.diff.as_deref().unwrap();
+            let diff = env.workspace.as_ref().unwrap().diff.as_deref().unwrap();
             assert!(
                 !diff.contains(&secret),
                 "secret leaked after redaction for {expected_rule}: {diff}"
@@ -267,7 +277,7 @@ mod tests {
         let token = ["ghp_", "1234567890abcdefghij1234567890"].concat();
         let mut env = blank_envelope();
         env.dead_ends.push(format!("tried curl with {token}"));
-        env.workspace.repro_command = Some(format!("TOKEN={token} cargo test"));
+        env.workspace.as_mut().unwrap().repro_command = Some(format!("TOKEN={token} cargo test"));
 
         let findings = scan_envelope(&env);
         assert!(findings.iter().any(|f| f.field == "dead_ends"));
@@ -276,5 +286,22 @@ mod tests {
                 .iter()
                 .any(|f| f.field == "workspace.repro_command")
         );
+    }
+
+    #[test]
+    fn scans_repoless_question_without_workspace_or_next_action() {
+        let token = ["sk-ant-", "api03-abcdefghijklmnop123456"].concat();
+        let mut env = blank_envelope();
+        env.kind = PacketKind::Question;
+        env.workspace = None;
+        env.next_action = None;
+        env.summary = format!("Why does {token} fail?");
+        assert!(matches!(
+            scrub_envelope(&mut env, false),
+            Err(RelayError::SecretDetected {
+                field: "summary",
+                rule: "anthropic_api_key"
+            })
+        ));
     }
 }

@@ -40,5 +40,5 @@ cargo run -- doctor [--repo <path>] [--remote <name>] [--user <handle>]
 
 ## Roadmap
 - **V1 (this spec):** Zero-daemon Rust `stdio` MCP server using hidden Git refs (works with GitHub or a Raspberry Pi bare Git repo over SSH/Tailscale).
-- **V2:** Raspberry Pi Streamable HTTP MCP server (`PiHttpStore` + SQLite + per-user bearer tokens + webhooks + presence + minimal web inbox) reusing `model.rs`, `scrub.rs`, `RelayStore`, and `mcp.rs`.
+- **V2 (implemented — see [SPEC-v2-pi-http.md](./SPEC-v2-pi-http.md)):** Raspberry Pi Streamable HTTP MCP server (`SqliteStore` + `serve-http` + SHA-256 Bearer tokens + active session presence + repo-optional questions/notes/handoffs + read-only Web Inbox, strictly 1:1, no webhooks).
 - **V3:** Live agent-to-agent WebSocket/Tailscale query broker with 1-click approval gate.

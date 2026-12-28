@@ -1,19 +1,16 @@
-# `agent-relay` V1 Task List
+# `agent-relay` V2 Task List
 
-- [x] **Task 1: Scaffold Cargo project, docs, and `src/model.rs`**
-  - Acceptance: `RelayId`, `normalize_handle`, `format_unix_secs_rfc3339`, `sanitize_remote_url`, `HandoffEnvelope` round-trip, and `format_untrusted_handoff` sentinel neutralization implemented with passing unit tests.
-  - Verify: `cargo test --lib model`
-- [x] **Task 2: Implement secret scanner & redactor (`src/scrub.rs`)**
-  - Acceptance: Detects PEM keys, AWS/GitHub/Anthropic/OpenAI/Google/Slack tokens, JWTs, Bearer tokens, and `.env` secret assignments; blocks by default and redacts with `[REDACTED:<rule>]` when `redact_secrets = true`; zero false positives on normal code.
-  - Verify: `cargo test --lib scrub`
-- [x] **Task 3: Build `RelayStore` trait & `GitRefStore` (`src/store/`) + integration tests**
-  - Acceptance: Full send/list/accept/reply round-trip across two clones of a bare Git repo without touching working trees or `refs/heads/*`; concurrent replies succeed; push failure cleans up local ref; empty remote returns empty list without warning.
-  - Verify: `cargo test --test git_ref_integration`
-- [x] **Task 4: Wire `rmcp` stdio MCP server (`src/mcp.rs`), CLI (`src/main.rs`), and E2E test**
-  - Acceptance: All 5 tools exposed over stdio MCP JSON-RPC; `serve` keeps stdout protocol-only; `doctor` validates git/remote/user health; E2E test passes across two spawned processes.
+- [x] **Task 1: V2 delta spec, dependencies, and repo-optional model (`src/model.rs`, `src/scrub.rs`, `GitRefStore`)**
+  - Acceptance: Backward-compatible V1 JSON deserialization, `PacketKind`, `tags`, optional `workspace`/`next_action`, `SessionPresence`, `UserRecord`, `RelayError::{Unauthorized, Forbidden}`, updated `RelayStore` trait with `actor` parameter.
+  - Verify: `cargo test --lib && cargo test --test git_ref_integration`
+- [x] **Task 2: SQLite store & token management (`src/store/sqlite.rs`, `tests/sqlite_store_integration.rs`)**
+  - Acceptance: WAL schema, `ar_` 32-byte random tokens stored strictly as SHA-256 hashes, constant-time auth check, user add/list/rotate/revoke, repo-less question flow, strict 1:1 IDOR isolation, session TTL.
+  - Verify: `cargo test --test sqlite_store_integration`
+- [x] **Task 3: Expanded MCP server (`src/mcp.rs`) — 7 tools & per-request auth**
+  - Acceptance: Adds `ask_question`, `register_session`, inline optional `workspace`, `kind`/`tag` filters, fails closed without `AuthenticatedUser` on SQLite backend.
   - Verify: `cargo test --test mcp_stdio_e2e`
-- [x] **Task 5: Companion skill, `AGENTS.md`, and `README.md`**
-  - Acceptance: Valid `skill/SKILL.md` frontmatter; tested Raspberry Pi bare-repo & ARM64 build instructions; exact MCP configs for Claude Code, Cursor, Codex, and Antigravity.
-  - Verify: Inspect files + verify `SKILL.md` frontmatter.
-- [x] **Task 6: Final verification & push to connected GitHub repo**
-  - Acceptance: `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo build --release` all pass; CLI `--help` and `doctor` verified; commits pushed cleanly.
+- [x] **Task 4: HTTP server (`src/http.rs`), read-only Web Inbox (`src/web/`), CLI (`src/main.rs`), HTTP E2E tests**
+  - Acceptance: `/mcp`, `/healthz`, `/`, `/app.js`, `/style.css`, `/api/me`, `/api/contacts`, `/api/handoffs`, `/api/handoffs/{id}` with CSP, Origin check, Bearer auth, 256 KiB limit, and IDOR checks passing.
+  - Verify: `cargo test --test http_mcp_e2e`
+- [x] **Task 5: Docs (`SPEC-v2-pi-http.md`, `SPEC.md`, `skill/SKILL.md`, `README.md`, `AGENTS.md`), full verification & push**
+  - Acceptance: `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo build --release`, CLI smoke checks all pass; pushed to `origin/main`.

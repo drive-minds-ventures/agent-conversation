@@ -3,8 +3,8 @@ use std::path::Path;
 use std::process::Command;
 
 use agent_relay::model::{
-    Direction, HandoffEnvelope, HandoffEvent, HandoffStatus, ListFilter, RelayError, RelayId,
-    SCHEMA_VERSION, new_id, now_rfc3339,
+    Direction, HandoffEnvelope, HandoffEvent, HandoffStatus, ListFilter, PacketKind, RelayError,
+    RelayId, SCHEMA_VERSION, new_id, now_rfc3339,
 };
 use agent_relay::scrub::scrub_envelope;
 use agent_relay::store::{GitRefStore, RelayStore};
@@ -34,6 +34,8 @@ struct TwoDevFixture {
     bob_dir: std::path::PathBuf,
     alice: GitRefStore,
     bob: GitRefStore,
+    alice_id: RelayId,
+    bob_id: RelayId,
 }
 
 async fn setup_two_devs() -> TwoDevFixture {
@@ -71,17 +73,19 @@ async fn setup_two_devs() -> TwoDevFixture {
     git(&bob_dir, &["config", "user.name", "Bob Engineer"]);
     git(&bob_dir, &["config", "user.email", "bob@example.com"]);
 
+    let alice_id = RelayId::parse("alice").unwrap();
+    let bob_id = RelayId::parse("bob").unwrap();
     let alice = GitRefStore::discover(
         Some(&alice_dir),
         Some("origin".to_string()),
-        Some(RelayId::parse("alice").unwrap()),
+        Some(alice_id.clone()),
     )
     .await
     .unwrap();
     let bob = GitRefStore::discover(
         Some(&bob_dir),
         Some("origin".to_string()),
-        Some(RelayId::parse("bob").unwrap()),
+        Some(bob_id.clone()),
     )
     .await
     .unwrap();
@@ -93,6 +97,8 @@ async fn setup_two_devs() -> TwoDevFixture {
         bob_dir,
         alice,
         bob,
+        alice_id,
+        bob_id,
     }
 }
 
@@ -102,10 +108,11 @@ fn make_packet(
     thread_id: RelayId,
     in_reply_to: Option<RelayId>,
     goal: &str,
-    workspace: agent_relay::model::WorkspaceRef,
+    workspace: Option<agent_relay::model::WorkspaceRef>,
 ) -> HandoffEnvelope {
     HandoffEnvelope {
         schema_version: SCHEMA_VERSION,
+        kind: PacketKind::Handoff,
         id: new_id(),
         thread_id,
         in_reply_to,
@@ -114,10 +121,11 @@ fn make_packet(
         created_at: now_rfc3339(),
         goal: goal.to_string(),
         summary: "Detailed context summary.".to_string(),
+        tags: vec![],
         decisions: vec!["Use hidden refs".to_string()],
         dead_ends: vec!["Avoid branch PR noise".to_string()],
         open_questions: vec!["Confirm retry timeout".to_string()],
-        next_action: "Pick up and verify".to_string(),
+        next_action: Some("Pick up and verify".to_string()),
         workspace,
     }
 }
@@ -127,10 +135,13 @@ async fn empty_remote_lists_empty_without_sync_warning() {
     let f = setup_two_devs().await;
     let res = f
         .bob
-        .list_packets(ListFilter {
-            direction: Direction::Inbox,
-            ..Default::default()
-        })
+        .list_packets(
+            &f.bob_id,
+            ListFilter {
+                direction: Direction::Inbox,
+                ..Default::default()
+            },
+        )
         .await
         .unwrap();
     assert!(res.packets.is_empty());
@@ -164,13 +175,12 @@ async fn contacts_merge_git_log_and_contacts_json() {
 async fn full_handoff_roundtrip_leaves_worktrees_and_branches_clean() {
     let f = setup_two_devs().await;
 
-    // Alice makes an uncommitted local change.
     let edited = "fn main() { println!(\"v2-wip\"); }\n";
     fs::write(f.alice_dir.join("app.rs"), edited).unwrap();
     let status_before = git(&f.alice_dir, &["status", "--porcelain"]);
     let head_before = git(&f.alice_dir, &["rev-parse", "HEAD"]);
 
-    let ws = f.alice.capture_workspace(true).await.unwrap();
+    let ws = f.alice.capture_workspace(true).await.unwrap().unwrap();
     assert!(ws.diff.as_deref().unwrap().contains("v2-wip"));
 
     let thread_id = new_id();
@@ -180,11 +190,10 @@ async fn full_handoff_roundtrip_leaves_worktrees_and_branches_clean() {
         thread_id.clone(),
         None,
         "Finish v2 print",
-        ws,
+        Some(ws),
     );
-    f.alice.put_packet(&pkt).await.unwrap();
+    f.alice.put_packet(&f.alice_id, &pkt).await.unwrap();
 
-    // Alice's working tree, HEAD, and branches stay untouched.
     assert_eq!(git(&f.alice_dir, &["status", "--porcelain"]), status_before);
     assert_eq!(git(&f.alice_dir, &["rev-parse", "HEAD"]), head_before);
     assert_eq!(
@@ -193,14 +202,16 @@ async fn full_handoff_roundtrip_leaves_worktrees_and_branches_clean() {
     );
     assert!(!git(&f.alice_dir, &["branch", "-a"]).contains("agent-relay"));
 
-    // Bob lists inbox and sees Alice's open packet with zero branch pollution.
     let inbox = f
         .bob
-        .list_packets(ListFilter {
-            direction: Direction::Inbox,
-            status: Some(HandoffStatus::Open),
-            ..Default::default()
-        })
+        .list_packets(
+            &f.bob_id,
+            ListFilter {
+                direction: Direction::Inbox,
+                status: Some(HandoffStatus::Open),
+                ..Default::default()
+            },
+        )
         .await
         .unwrap();
     assert!(inbox.sync_warning.is_none());
@@ -208,12 +219,12 @@ async fn full_handoff_roundtrip_leaves_worktrees_and_branches_clean() {
     assert_eq!(inbox.packets[0].envelope.id, pkt.id);
     assert!(!git(&f.bob_dir, &["branch", "-a"]).contains("agent-relay"));
 
-    // Bob accepts the handoff.
-    let fetched = f.bob.get_packet(&pkt.id).await.unwrap();
+    let fetched = f.bob.get_packet(&f.bob_id, &pkt.id).await.unwrap();
     let alignment = f
         .bob
-        .check_alignment(&fetched.packet.envelope.workspace)
+        .check_alignment(fetched.packet.envelope.workspace.as_ref().unwrap())
         .await
+        .unwrap()
         .unwrap();
     assert!(alignment.repo_matches);
     assert!(alignment.branch_matches);
@@ -223,16 +234,15 @@ async fn full_handoff_roundtrip_leaves_worktrees_and_branches_clean() {
         schema_version: SCHEMA_VERSION,
         id: new_id(),
         packet_id: pkt.id.clone(),
-        actor: RelayId::parse("bob").unwrap(),
+        actor: f.bob_id.clone(),
         status: HandoffStatus::Accepted,
         created_at: now_rfc3339(),
     };
-    f.bob.put_event(&accept_evt).await.unwrap();
+    f.bob.put_event(&f.bob_id, &accept_evt).await.unwrap();
 
-    let after_accept = f.alice.get_packet(&pkt.id).await.unwrap();
+    let after_accept = f.alice.get_packet(&f.alice_id, &pkt.id).await.unwrap();
     assert_eq!(after_accept.packet.status, HandoffStatus::Accepted);
 
-    // Concurrent replies from Alice and Bob without syncing in between both succeed.
     let bob_ws = f.bob.capture_workspace(false).await.unwrap();
     let alice_ws = f.alice.capture_workspace(false).await.unwrap();
     let bob_reply = make_packet(
@@ -251,17 +261,20 @@ async fn full_handoff_roundtrip_leaves_worktrees_and_branches_clean() {
         "Concurrent follow-up from Alice",
         alice_ws,
     );
-    f.bob.put_packet(&bob_reply).await.unwrap();
-    f.alice.put_packet(&alice_reply).await.unwrap();
+    f.bob.put_packet(&f.bob_id, &bob_reply).await.unwrap();
+    f.alice.put_packet(&f.alice_id, &alice_reply).await.unwrap();
 
     let thread = f
         .bob
-        .list_packets(ListFilter {
-            direction: Direction::All,
-            thread_id: Some(thread_id),
-            limit: 10,
-            ..Default::default()
-        })
+        .list_packets(
+            &f.bob_id,
+            ListFilter {
+                direction: Direction::All,
+                thread_id: Some(thread_id),
+                limit: 10,
+                ..Default::default()
+            },
+        )
         .await
         .unwrap();
     assert_eq!(thread.packets.len(), 3);
@@ -287,12 +300,18 @@ async fn secret_scanner_blocks_uncommitted_diff_and_push_failure_cleans_local_re
         })
     ));
 
-    // Redact mode removes raw token and succeeds.
     let findings = scrub_envelope(&mut pkt, true).unwrap();
     assert!(!findings.is_empty());
-    assert!(!pkt.workspace.diff.as_deref().unwrap().contains(&fake_token));
+    assert!(
+        !pkt.workspace
+            .as_ref()
+            .unwrap()
+            .diff
+            .as_deref()
+            .unwrap()
+            .contains(&fake_token)
+    );
 
-    // Broken remote cleans up local ref instead of pretending it succeeded.
     git(
         &f.alice_dir,
         &["remote", "add", "broken", "/nonexistent/path/to/repo.git"],
@@ -300,11 +319,11 @@ async fn secret_scanner_blocks_uncommitted_diff_and_push_failure_cleans_local_re
     let broken_store = GitRefStore::discover(
         Some(&f.alice_dir),
         Some("broken".to_string()),
-        Some(RelayId::parse("alice").unwrap()),
+        Some(f.alice_id.clone()),
     )
     .await
     .unwrap();
-    assert!(broken_store.put_packet(&pkt).await.is_err());
+    assert!(broken_store.put_packet(&f.alice_id, &pkt).await.is_err());
     assert!(
         git(&f.alice_dir, &["for-each-ref", "refs/agent-relay/packets"]).is_empty(),
         "local ref should be deleted when push fails"
