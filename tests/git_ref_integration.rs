@@ -47,11 +47,19 @@ async fn setup_two_devs() -> TwoDevFixture {
 
     git(
         tmp.path(),
-        &["clone", origin.to_str().unwrap(), alice_dir.to_str().unwrap()],
+        &[
+            "clone",
+            origin.to_str().unwrap(),
+            alice_dir.to_str().unwrap(),
+        ],
     );
     git(&alice_dir, &["config", "user.name", "Alice Dev"]);
     git(&alice_dir, &["config", "user.email", "alice@example.com"]);
-    fs::write(alice_dir.join("app.rs"), "fn main() { println!(\"v1\"); }\n").unwrap();
+    fs::write(
+        alice_dir.join("app.rs"),
+        "fn main() { println!(\"v1\"); }\n",
+    )
+    .unwrap();
     git(&alice_dir, &["add", "app.rs"]);
     git(&alice_dir, &["commit", "-m", "initial commit"]);
     git(&alice_dir, &["push", "-u", "origin", "main"]);
@@ -166,13 +174,23 @@ async fn full_handoff_roundtrip_leaves_worktrees_and_branches_clean() {
     assert!(ws.diff.as_deref().unwrap().contains("v2-wip"));
 
     let thread_id = new_id();
-    let pkt = make_packet("alice", "bob", thread_id.clone(), None, "Finish v2 print", ws);
+    let pkt = make_packet(
+        "alice",
+        "bob",
+        thread_id.clone(),
+        None,
+        "Finish v2 print",
+        ws,
+    );
     f.alice.put_packet(&pkt).await.unwrap();
 
     // Alice's working tree, HEAD, and branches stay untouched.
     assert_eq!(git(&f.alice_dir, &["status", "--porcelain"]), status_before);
     assert_eq!(git(&f.alice_dir, &["rev-parse", "HEAD"]), head_before);
-    assert_eq!(fs::read_to_string(f.alice_dir.join("app.rs")).unwrap(), edited);
+    assert_eq!(
+        fs::read_to_string(f.alice_dir.join("app.rs")).unwrap(),
+        edited
+    );
     assert!(!git(&f.alice_dir, &["branch", "-a"]).contains("agent-relay"));
 
     // Bob lists inbox and sees Alice's open packet with zero branch pollution.
@@ -253,7 +271,11 @@ async fn full_handoff_roundtrip_leaves_worktrees_and_branches_clean() {
 async fn secret_scanner_blocks_uncommitted_diff_and_push_failure_cleans_local_ref() {
     let f = setup_two_devs().await;
     let fake_token = ["ghp_", "abcdefghijklmnopqrstuvwxyz123456"].concat();
-    fs::write(f.alice_dir.join("app.rs"), format!("let tok = \"{fake_token}\";\n")).unwrap();
+    fs::write(
+        f.alice_dir.join("app.rs"),
+        format!("let tok = \"{fake_token}\";\n"),
+    )
+    .unwrap();
 
     let ws = f.alice.capture_workspace(true).await.unwrap();
     let mut pkt = make_packet("alice", "bob", new_id(), None, "Share bug", ws);

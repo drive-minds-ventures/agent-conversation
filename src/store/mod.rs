@@ -38,10 +38,7 @@ pub trait RelayStore: Send + Sync {
         &self,
         env: &HandoffEnvelope,
     ) -> impl Future<Output = Result<(), RelayError>> + Send;
-    fn put_event(
-        &self,
-        evt: &HandoffEvent,
-    ) -> impl Future<Output = Result<(), RelayError>> + Send;
+    fn put_event(&self, evt: &HandoffEvent) -> impl Future<Output = Result<(), RelayError>> + Send;
     fn list_packets(
         &self,
         filter: ListFilter,

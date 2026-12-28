@@ -75,7 +75,10 @@ fn redact_text(field: &'static str, text: &mut String, out: &mut Vec<SecretFindi
     for rule in rules() {
         if rule.regex.is_match(text) {
             let replacement = format!("[REDACTED:{}]", rule.name);
-            *text = rule.regex.replace_all(text, replacement.as_str()).into_owned();
+            *text = rule
+                .regex
+                .replace_all(text, replacement.as_str())
+                .into_owned();
             out.push(SecretFinding {
                 field,
                 rule: rule.name,
@@ -195,10 +198,7 @@ mod tests {
                 ]
                 .concat(),
             ),
-            (
-                "aws_access_key",
-                ["AKIA", "IOSFODNN7EXAMPLE"].concat(),
-            ),
+            ("aws_access_key", ["AKIA", "IOSFODNN7EXAMPLE"].concat()),
             (
                 "github_token",
                 ["ghp_", "abcdefghijklmnopqrstuvwxyz123456"].concat(),
@@ -215,10 +215,7 @@ mod tests {
                 "google_api_key",
                 ["AIza", "SyDaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe"].concat(),
             ),
-            (
-                "slack_token",
-                ["xoxb-", "1234567890-abcdef123456"].concat(),
-            ),
+            ("slack_token", ["xoxb-", "1234567890-abcdef123456"].concat()),
             (
                 "jwt_token",
                 [
@@ -274,6 +271,10 @@ mod tests {
 
         let findings = scan_envelope(&env);
         assert!(findings.iter().any(|f| f.field == "dead_ends"));
-        assert!(findings.iter().any(|f| f.field == "workspace.repro_command"));
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.field == "workspace.repro_command")
+        );
     }
 }

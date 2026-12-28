@@ -75,7 +75,10 @@ impl GitRefStore {
     }
 
     async fn remote_url(&self) -> Result<String, RelayError> {
-        match self.run_git(&["remote", "get-url", &self.remote], None).await {
+        match self
+            .run_git(&["remote", "get-url", &self.remote], None)
+            .await
+        {
             Ok(out) => Ok(sanitize_remote_url(&String::from_utf8_lossy(&out))),
             Err(_) => Ok(self
                 .repo_root
@@ -86,7 +89,10 @@ impl GitRefStore {
     }
 
     async fn head_branch(&self) -> String {
-        if let Ok(out) = self.run_git(&["symbolic-ref", "--short", "HEAD"], None).await {
+        if let Ok(out) = self
+            .run_git(&["symbolic-ref", "--short", "HEAD"], None)
+            .await
+        {
             let s = String::from_utf8_lossy(&out).trim().to_string();
             if !s.is_empty() {
                 return s;
@@ -267,12 +273,9 @@ impl GitRefStore {
         let contacts_path = self.repo_root.join(".relay").join("contacts.json");
         if contacts_path.is_file() {
             let raw = std::fs::read_to_string(&contacts_path)?;
-            let entries: Vec<ContactsFileEntry> =
-                serde_json::from_str(&raw).map_err(|e| {
-                    RelayError::InvalidInput(format!(
-                        "invalid .relay/contacts.json: {e}"
-                    ))
-                })?;
+            let entries: Vec<ContactsFileEntry> = serde_json::from_str(&raw).map_err(|e| {
+                RelayError::InvalidInput(format!("invalid .relay/contacts.json: {e}"))
+            })?;
             for entry in entries {
                 let handle = normalize_handle(&entry.handle)?;
                 by_handle.insert(
@@ -413,7 +416,10 @@ impl RelayStore for GitRefStore {
     async fn capture_workspace(&self, include_diff: bool) -> Result<WorkspaceRef, RelayError> {
         let repo = self.remote_url().await?;
         let branch = self.head_branch().await;
-        let base_sha = self.head_sha().await.unwrap_or_else(|| "UNBORN".to_string());
+        let base_sha = self
+            .head_sha()
+            .await
+            .unwrap_or_else(|| "UNBORN".to_string());
 
         let diff = if include_diff {
             let diff_bytes = if base_sha == "UNBORN" {
@@ -445,7 +451,10 @@ impl RelayStore for GitRefStore {
     ) -> Result<WorkspaceAlignment, RelayError> {
         let local_repo = self.remote_url().await?;
         let local_branch = self.head_branch().await;
-        let local_sha = self.head_sha().await.unwrap_or_else(|| "UNBORN".to_string());
+        let local_sha = self
+            .head_sha()
+            .await
+            .unwrap_or_else(|| "UNBORN".to_string());
 
         let repo_matches = local_repo == target.repo;
         let branch_matches = local_branch == target.branch;
@@ -628,7 +637,11 @@ fn is_safe_remote_name(remote: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-async fn run_git_in(cwd: &Path, args: &[&str], stdin: Option<&[u8]>) -> Result<Vec<u8>, RelayError> {
+async fn run_git_in(
+    cwd: &Path,
+    args: &[&str],
+    stdin: Option<&[u8]>,
+) -> Result<Vec<u8>, RelayError> {
     let mut cmd = Command::new("git");
     cmd.current_dir(cwd)
         .args(args)
