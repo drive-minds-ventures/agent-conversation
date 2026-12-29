@@ -131,6 +131,16 @@ func (s *Store) RemoveAllowedEmail(ctx context.Context, email string) error {
 	if _, err := s.DB.Collection("allowed_emails").Doc(norm).Delete(ctx); err != nil {
 		return err
 	}
+	// Stop live push to the removed person's Claude.
+	triggers, err := s.DB.Collection("claude_triggers").Where("email", "==", norm).Documents(ctx).GetAll()
+	if err != nil {
+		return err
+	}
+	for _, doc := range triggers {
+		if _, err := doc.Ref.Delete(ctx); err != nil {
+			return err
+		}
+	}
 	// Revoke both V2 personal agent_tokens and V3 oauth_tokens belonging to removed email.
 	for _, col := range []string{"agent_tokens", "oauth_tokens"} {
 		iter := s.DB.Collection(col).Where("email", "==", norm).Limit(100).Documents(ctx)

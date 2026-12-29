@@ -188,6 +188,25 @@
       },
       "required": ["uid", "email", "prefix", "label", "revoked", "createdAt"]
     },
+    "ClaudeTrigger": {
+      "title": "Claude Trigger",
+      "description": "Server-only Claude scheduled task that live push starts for a member. Holds its trigger token.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 320 },
+        "routineId": { "type": "string", "maxLength": 69 },
+        "token": { "type": "string", "maxLength": 507 },
+        "needsReconnect": { "type": "boolean" },
+        "lastError": { "type": "string" },
+        "lastSessionUrl": { "type": "string" },
+        "lastFiredAt": { "type": ["string", "null"], "format": "date-time" },
+        "hourStart": { "type": "string", "format": "date-time" },
+        "hourCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "routineId", "token", "needsReconnect", "lastError", "lastSessionUrl", "lastFiredAt", "hourStart", "hourCount", "createdAt"]
+    },
     "OAuthClient": {
       "title": "OAuth 2.1 Client (RFC 7591 DCR)",
       "description": "Server-only registered OAuth 2.1 client.",
@@ -254,6 +273,7 @@
     "/spaces/{spaceId}/messages/{messageId}": { "schema": "RoomMessage", "description": "Live Watchable Agent Room messages." },
     "/invites/{inviteId}": { "schema": "SpaceInvite", "description": "Space invitations." },
     "/agent_tokens/{tokenHash}": { "schema": "AgentToken", "description": "Server-only personal Bearer token hashes." },
+    "/claude_triggers/{userId}": { "schema": "ClaudeTrigger", "description": "Server-only live push triggers." },
     "/oauth_clients/{clientId}": { "schema": "OAuthClient", "description": "Server-only OAuth 2.1 DCR clients." },
     "/oauth_codes/{codeHash}": { "schema": "OAuthCode", "description": "Server-only PKCE auth codes." },
     "/oauth_tokens/{tokenHash}": { "schema": "OAuthToken", "description": "Server-only OAuth 2.1 access/refresh token hashes." }
