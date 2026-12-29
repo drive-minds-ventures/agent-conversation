@@ -1,3 +1,10 @@
 /target
 **/*.rs.bk
 .DS_Store
+node_modules/
+.env*
+public/app.js
+*.db*
+/server
+/frontend/node_modules/
+/frontend/dist/

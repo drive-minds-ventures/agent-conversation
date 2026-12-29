@@ -1,0 +1,171 @@
+rules_version = '2';
+
+// Assumed Data Model (Firestore Enterprise DB: agent-relay-db):
+// All V3 writes and identity/OAuth writes execute exclusively through the Go backend Admin SDK.
+// Clients hold read-only real-time onSnapshot subscriptions scoped strictly to membership.
+//
+// Collection users (ID: Firebase Auth UID, server-written, PII-free) ->
+//   uid (string, <= 128), handle (string, <= 64), displayName (string, <= 100),
+//   photoURL (string, <= 2048), aliases (list, <= 10), activeAgent (string, <= 64),
+//   activeTopic (string, <= 240), lastSeenAt (timestamp|null), createdAt, updatedAt
+//
+// Collection handles (ID: normalized handle, server-only) -> uid, createdAt
+// Collection allowed_emails (ID: lowercase Google email, server-only) -> email, addedBy, createdAt
+// Collection agent_tokens (ID: SHA-256 hex digest, server-only) -> uid, email, prefix, label, revoked, createdAt
+// Collection oauth_clients (ID: clientId, server-only) -> clientId, clientName, redirectUris, tokenEndpointAuthMethod, createdAt
+// Collection oauth_codes (ID: SHA-256 hex digest, server-only) -> clientId, uid, email, redirectUri, codeChallenge, used, expiresAt
+// Collection oauth_tokens (ID: SHA-256 hex digest, server-only) -> kind, sessionId, clientId, uid, email, revoked, expiresAt
+//
+// Collection spaces (ID: spaceId, server-written) ->
+//   id, kind ('direct'|'group'), name (<= 120), ownerUid, memberUids (list<string>, <= 25),
+//   members (map), rules (list, <= 50), openDecisions (list, <= 30), roomMode,
+//   inviteCode, seq (int), lastReadSeq (map), createdAt, updatedAt
+// Subcollection spaces/{spaceId}/strands/{strandId} (server-written) ->
+//   id, uid, handle, person, agent, lastSeenAt, focus, threadLabel, cadence, detached, cursorSeq, order, updatedAt
+// Subcollection spaces/{spaceId}/events/{eventId} (server-written) ->
+//   id, seq, type ('node'|'bridge'|'collision'), plus node/bridge/collision fields, createdAt, updatedAt
+// Subcollection spaces/{spaceId}/messages/{messageId} (server-written) ->
+//   id, senderUid, agent, who, text, linkNodeId, linkTitle, createdAt
+//
+// Collection invites (ID: inviteId, server-written) ->
+//   id, spaceId, spaceName, fromUid, fromHandle, fromAgent, toUid, toHandle, status, createdAt, updatedAt
+//
+// Collection packets (V2 compatibility, ID: packetId, server-created) ->
+//   id, threadId, inReplyTo, kind, status, fromUid, fromHandle, toUid, toHandle,
+//   participants (size 2), goal, summary, decisions, deadEnds, openQuestions,
+//   nextAction, tags, workspace, createdAt, updatedAt
+//
+// Access Matrix:
+// - users/{userId}: get/list allowlisted members (PII-free directory); write denied
+// - spaces/{spaceId}: get/list allowlisted members where request.auth.uid in resource.data.memberUids; write denied
+// - spaces/{spaceId}/strands/{strandId}: get/list allowlisted space members; write denied
+// - spaces/{spaceId}/events/{eventId}: get/list allowlisted space members; write denied
+// - spaces/{spaceId}/messages/{messageId}: get/list allowlisted space members; write denied
+// - invites/{inviteId}: get/list allowlisted members where toUid or fromUid == request.auth.uid; write denied
+// - packets/{packetId}: get/list allowlisted participants; create/delete denied; update participants status ('accepted' recipient-only from 'open', 'closed' from non-'closed') + updatedAt == request.time
+// - handles, allowed_emails, agent_tokens, oauth_clients, oauth_codes, oauth_tokens, fallback: read/write denied
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'enkhtushigbt@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isMember() {
+      return isAdmin()
+        || (isAuthenticated()
+          && request.auth.token.email_verified == true
+          && request.auth.token.email is string
+          && exists(/databases/$(database)/documents/allowed_emails/$(request.auth.token.email.lower())));
+    }
+
+    function isSpaceMember(spaceId) {
+      return isMember()
+        && exists(/databases/$(database)/documents/spaces/$(spaceId))
+        && request.auth.uid in get(/databases/$(database)/documents/spaces/$(spaceId)).data.memberUids;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidPacketStatusUpdate(data) {
+      return data.status is string
+        && (data.status == 'accepted' || data.status == 'closed')
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidClientStatusTransition() {
+      return (resource.data.status == 'open'
+          && request.resource.data.status == 'accepted'
+          && request.auth.uid == resource.data.toUid)
+        || (resource.data.status != 'closed'
+          && request.resource.data.status == 'closed');
+    }
+
+    match /users/{userId} {
+      allow get, list: if isMember();
+      allow create, update, delete: if false;
+    }
+
+    match /spaces/{spaceId} {
+      allow get, list: if isMember()
+        && request.auth.uid in resource.data.memberUids;
+      allow create, update, delete: if false;
+
+      match /strands/{strandId} {
+        allow get, list: if isSpaceMember(spaceId);
+        allow create, update, delete: if false;
+      }
+
+      match /events/{eventId} {
+        allow get, list: if isSpaceMember(spaceId);
+        allow create, update, delete: if false;
+      }
+
+      match /messages/{messageId} {
+        allow get, list: if isSpaceMember(spaceId);
+        allow create, update, delete: if false;
+      }
+    }
+
+    match /invites/{inviteId} {
+      allow get, list: if isMember()
+        && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    match /packets/{packetId} {
+      allow get, list: if isMember()
+        && request.auth.uid in resource.data.participants;
+      allow create: if false;
+      allow update: if isMember()
+        && request.auth.uid in resource.data.participants
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && areImmutableFieldsUnchanged([
+          'id', 'threadId', 'inReplyTo', 'kind',
+          'fromUid', 'fromHandle', 'toUid', 'toHandle', 'participants',
+          'goal', 'summary', 'decisions', 'deadEnds', 'openQuestions',
+          'nextAction', 'tags', 'workspace', 'createdAt'
+        ])
+        && isValidPacketStatusUpdate(request.resource.data)
+        && isValidClientStatusTransition();
+      allow delete: if false;
+    }
+
+    match /handles/{handle} {
+      allow read, write: if false;
+    }
+
+    match /allowed_emails/{email} {
+      allow read, write: if false;
+    }
+
+    match /agent_tokens/{tokenHash} {
+      allow read, write: if false;
+    }
+
+    match /oauth_clients/{clientId} {
+      allow read, write: if false;
+    }
+
+    match /oauth_codes/{codeHash} {
+      allow read, write: if false;
+    }
+
+    match /oauth_tokens/{tokenHash} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

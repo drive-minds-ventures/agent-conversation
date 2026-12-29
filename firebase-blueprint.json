@@ -1,0 +1,261 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "PII-free teammate profile and active coding-agent session presence (written via Go backend Admin SDK).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "handle": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "photoURL": { "type": "string", "maxLength": 2048 },
+        "aliases": { "type": "array", "maxItems": 10 },
+        "activeAgent": { "type": "string", "maxLength": 64 },
+        "activeTopic": { "type": "string", "maxLength": 240 },
+        "lastSeenAt": { "type": ["string", "null"], "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "handle", "displayName", "photoURL", "aliases", "activeAgent", "activeTopic", "lastSeenAt", "createdAt", "updatedAt"]
+    },
+    "HandleReservation": {
+      "title": "Handle Reservation",
+      "description": "Server-only uniqueness reservation mapping normalized handle -> uid.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "AllowedEmail": {
+      "title": "Allowed Email",
+      "description": "Server-only admin-managed email allowlist controlling private relay membership.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 320 },
+        "addedBy": { "type": "string", "maxLength": 320 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "addedBy", "createdAt"]
+    },
+    "RelayPacket": {
+      "title": "Relay Packet (V2 Compatibility)",
+      "description": "1:1 context handoff, question, or note exchanged between two allowlisted teammates.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "threadId": { "type": "string", "maxLength": 64 },
+        "inReplyTo": { "type": ["string", "null"], "maxLength": 64 },
+        "kind": { "type": "string" },
+        "status": { "type": "string" },
+        "fromUid": { "type": "string", "maxLength": 128 },
+        "fromHandle": { "type": "string", "maxLength": 64 },
+        "toUid": { "type": "string", "maxLength": 128 },
+        "toHandle": { "type": "string", "maxLength": 64 },
+        "participants": { "type": "array", "maxItems": 2 },
+        "goal": { "type": "string", "maxLength": 300 },
+        "summary": { "type": "string", "maxLength": 8000 },
+        "decisions": { "type": "array", "maxItems": 30 },
+        "deadEnds": { "type": "array", "maxItems": 30 },
+        "openQuestions": { "type": "array", "maxItems": 30 },
+        "nextAction": { "type": ["string", "null"], "maxLength": 1000 },
+        "tags": { "type": "array", "maxItems": 12 },
+        "workspace": { "type": ["object", "null"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "threadId", "inReplyTo", "kind", "status", "fromUid", "fromHandle", "toUid", "toHandle", "participants", "goal", "summary", "decisions", "deadEnds", "openQuestions", "nextAction", "tags", "workspace", "createdAt", "updatedAt"]
+    },
+    "Space": {
+      "title": "Relay Space (V3)",
+      "description": "Direct 1:1 or small-group collaborative space. Server-written via Admin SDK; read-only via onSnapshot for members.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "kind": { "type": "string", "description": "direct | group" },
+        "name": { "type": "string", "maxLength": 120 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array", "maxItems": 25 },
+        "members": { "type": "object" },
+        "rules": { "type": "array", "maxItems": 50 },
+        "openDecisions": { "type": "array", "maxItems": 30 },
+        "roomMode": { "type": "string", "description": "Observe | Ask first | Pause" },
+        "inviteCode": { "type": "string", "maxLength": 32 },
+        "seq": { "type": "integer" },
+        "lastReadSeq": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "kind", "name", "ownerUid", "memberUids", "members", "rules", "openDecisions", "roomMode", "inviteCode", "seq", "lastReadSeq", "createdAt", "updatedAt"]
+    },
+    "Strand": {
+      "title": "Space Strand (V3)",
+      "description": "Member's linked agent track inside a Space.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "handle": { "type": "string", "maxLength": 64 },
+        "person": { "type": "string", "maxLength": 100 },
+        "agent": { "type": "string", "description": "ag | claude | gpt" },
+        "lastSeenAt": { "type": ["string", "null"], "format": "date-time" },
+        "focus": { "type": "string", "maxLength": 240 },
+        "threadLabel": { "type": "string", "maxLength": 160 },
+        "cadence": { "type": "string", "description": "Auto | Manual | Paused" },
+        "detached": { "type": "boolean" },
+        "cursorSeq": { "type": "integer" },
+        "order": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "handle", "person", "agent", "lastSeenAt", "focus", "threadLabel", "cadence", "detached", "cursorSeq", "order", "updatedAt"]
+    },
+    "TimelineEvent": {
+      "title": "Timeline Event (V3)",
+      "description": "Chronological node, cross-strand bridge, or collision inside a Space's Vertical History Line.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "seq": { "type": "integer" },
+        "type": { "type": "string", "description": "node | bridge | collision" },
+        "strandId": { "type": "string", "maxLength": 64 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 200 },
+        "detail": { "type": "string", "maxLength": 4000 },
+        "signals": { "type": "array", "maxItems": 16 },
+        "fromStrandId": { "type": "string", "maxLength": 64 },
+        "toStrandId": { "type": "string", "maxLength": 64 },
+        "label": { "type": "string", "maxLength": 140 },
+        "receipt": { "type": "string", "description": "'' | queued | pulled | resolved" },
+        "sourceNodeId": { "type": "string", "maxLength": 64 },
+        "leftClaim": { "type": "string", "maxLength": 300 },
+        "rightClaim": { "type": "string", "maxLength": 300 },
+        "optA": { "type": "string", "maxLength": 120 },
+        "optB": { "type": "string", "maxLength": 120 },
+        "resolved": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "seq", "type", "createdAt", "updatedAt"]
+    },
+    "RoomMessage": {
+      "title": "Agent Room Message (V3)",
+      "description": "Live message inside a Space's Watchable Agent Room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "agent": { "type": "string", "description": "ag | claude | gpt | human" },
+        "who": { "type": "string", "maxLength": 80 },
+        "text": { "type": "string", "maxLength": 4000 },
+        "linkNodeId": { "type": "string", "maxLength": 64 },
+        "linkTitle": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "senderUid", "agent", "who", "text", "linkNodeId", "linkTitle", "createdAt"]
+    },
+    "SpaceInvite": {
+      "title": "Space Invite (V3)",
+      "description": "Pending/accepted/declined invite to join a Space.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "spaceId": { "type": "string", "maxLength": 64 },
+        "spaceName": { "type": "string", "maxLength": 120 },
+        "fromUid": { "type": "string", "maxLength": 128 },
+        "fromHandle": { "type": "string", "maxLength": 64 },
+        "fromAgent": { "type": "string", "maxLength": 16 },
+        "toUid": { "type": "string", "maxLength": 128 },
+        "toHandle": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "description": "pending | accepted | declined" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "spaceId", "spaceName", "fromUid", "fromHandle", "fromAgent", "toUid", "toHandle", "status", "createdAt", "updatedAt"]
+    },
+    "AgentToken": {
+      "title": "Agent Token",
+      "description": "Server-only SHA-256 hash of a personal MCP Bearer token (ar_).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 320 },
+        "prefix": { "type": "string", "maxLength": 16 },
+        "label": { "type": "string", "maxLength": 64 },
+        "revoked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "prefix", "label", "revoked", "createdAt"]
+    },
+    "OAuthClient": {
+      "title": "OAuth 2.1 Client (RFC 7591 DCR)",
+      "description": "Server-only registered OAuth 2.1 client.",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "redirectUris": { "type": "array" },
+        "tokenEndpointAuthMethod": { "type": "string" },
+        "clientSecretHash": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientId", "clientName", "redirectUris", "tokenEndpointAuthMethod", "createdAt"]
+    },
+    "OAuthCode": {
+      "title": "OAuth 2.1 Authorization Code",
+      "description": "Server-only short-lived single-use PKCE S256 authorization code (SHA-256 keyed).",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string" },
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "redirectUri": { "type": "string" },
+        "codeChallenge": { "type": "string" },
+        "codeChallengeMethod": { "type": "string" },
+        "scope": { "type": "string" },
+        "used": { "type": "boolean" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientId", "uid", "email", "redirectUri", "codeChallenge", "codeChallengeMethod", "used", "expiresAt", "createdAt"]
+    },
+    "OAuthToken": {
+      "title": "OAuth 2.1 Token",
+      "description": "Server-only SHA-256 hashed access (aro_) or refresh (arr_) token with rotation grace window.",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "description": "access | refresh" },
+        "sessionId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "scope": { "type": "string" },
+        "prefix": { "type": "string" },
+        "revoked": { "type": "boolean" },
+        "graceUntil": { "type": ["string", "null"], "format": "date-time" },
+        "replacementAccess": { "type": "string" },
+        "replacementRefresh": { "type": "string" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "sessionId", "clientId", "uid", "email", "revoked", "expiresAt", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "UserProfile", "description": "PII-free directory of allowlisted teammates." },
+    "/handles/{handle}": { "schema": "HandleReservation", "description": "Server-only handle uniqueness reservations." },
+    "/allowed_emails/{email}": { "schema": "AllowedEmail", "description": "Server-only invite allowlist." },
+    "/packets/{packetId}": { "schema": "RelayPacket", "description": "V2 1:1 handoff packets (preserved for compatibility)." },
+    "/spaces/{spaceId}": { "schema": "Space", "description": "V3 Direct & group collaboration spaces." },
+    "/spaces/{spaceId}/strands/{strandId}": { "schema": "Strand", "description": "Member agent tracks inside a space." },
+    "/spaces/{spaceId}/events/{eventId}": { "schema": "TimelineEvent", "description": "Chronological nodes, bridges, and collisions." },
+    "/spaces/{spaceId}/messages/{messageId}": { "schema": "RoomMessage", "description": "Live Watchable Agent Room messages." },
+    "/invites/{inviteId}": { "schema": "SpaceInvite", "description": "Space invitations." },
+    "/agent_tokens/{tokenHash}": { "schema": "AgentToken", "description": "Server-only personal Bearer token hashes." },
+    "/oauth_clients/{clientId}": { "schema": "OAuthClient", "description": "Server-only OAuth 2.1 DCR clients." },
+    "/oauth_codes/{codeHash}": { "schema": "OAuthCode", "description": "Server-only PKCE auth codes." },
+    "/oauth_tokens/{tokenHash}": { "schema": "OAuthToken", "description": "Server-only OAuth 2.1 access/refresh token hashes." }
+  }
+}

@@ -1,0 +1,364 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="light"] {
+  --background: #f8f9fb;
+  --content: #f2f4f8;
+  --sidebar: #ffffff;
+  --card: #ffffff;
+  --foreground: #0f172a;
+  --muted-foreground: #5c6678;
+  --placeholder: #8a94a6;
+  --code-foreground: #1e293b;
+  --primary: #0f172a;
+  --primary-foreground: #f8fafc;
+  --link: #2563eb;
+  --success: #059669;
+  --warning: #d97706;
+  --error: #dc2626;
+  --chart-1: #3b82f6; /* Antigravity */
+  --chart-2: #10b981; /* ChatGPT */
+  --chart-3: #d97757; /* Claude */
+  --ember: color-mix(in srgb, var(--warning) 74%, var(--error) 26%);
+  --hairline: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --hairline-strong: color-mix(in srgb, var(--foreground) 17%, transparent);
+  --inset-bg: color-mix(in srgb, var(--foreground) 4.2%, var(--background));
+  --card-shadow:
+    inset 0 1px 0 color-mix(in srgb, #ffffff 85%, transparent),
+    0 2px 6px color-mix(in srgb, var(--foreground) 4%, transparent),
+    0 10px 26px color-mix(in srgb, var(--foreground) 5.5%, transparent);
+  --pop-shadow:
+    0 2px 8px color-mix(in srgb, var(--foreground) 8%, transparent),
+    0 20px 48px color-mix(in srgb, var(--foreground) 16%, transparent);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --background: #0b0e14;
+  --content: #0e121a;
+  --sidebar: #0f131b;
+  --card: #141923;
+  --foreground: #eef2f7;
+  --muted-foreground: #8f9bb0;
+  --placeholder: #627086;
+  --code-foreground: #d3deef;
+  --primary: #f1f5f9;
+  --primary-foreground: #0b0e14;
+  --link: #60a5fa;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --error: #f87171;
+  --chart-1: #60a5fa; /* Antigravity */
+  --chart-2: #34d399; /* ChatGPT */
+  --chart-3: #f08a6c; /* Claude */
+  --ember: color-mix(in srgb, var(--warning) 72%, var(--error) 28%);
+  --hairline: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --hairline-strong: color-mix(in srgb, var(--foreground) 18%, transparent);
+  --inset-bg: color-mix(in srgb, #000000 32%, var(--background));
+  --card-shadow:
+    inset 0 1px 0 color-mix(in srgb, #ffffff 8%, transparent),
+    0 0 0 1px color-mix(in srgb, #ffffff 4%, transparent);
+  --pop-shadow:
+    0 0 0 1px color-mix(in srgb, #ffffff 10%, transparent),
+    0 20px 48px color-mix(in srgb, #000000 52%, transparent);
+  color-scheme: dark;
+}
+
+body {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.tabular-nums { font-variant-numeric: tabular-nums; }
+.text-balance { text-wrap: balance; }
+.text-pretty { text-wrap: pretty; }
+
+/* Slow-breathing luminous horizon wash behind upper workspace */
+.horizon-wash {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 380px;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 56% 74% at 22% 0%, color-mix(in srgb, var(--chart-1) 15%, transparent), transparent 68%),
+    radial-gradient(ellipse 52% 68% at 78% 0%, color-mix(in srgb, var(--chart-3) 13%, transparent), transparent 70%);
+  animation: horizonDrift 14s var(--ease-in-out) infinite alternate;
+}
+@keyframes horizonDrift {
+  from { opacity: 0.85; transform: translateY(0); }
+  to { opacity: 1; transform: translateY(8px); }
+}
+
+/* Architectural micro-dot canvas behind Vertical History Line */
+.dot-canvas {
+  background-image: radial-gradient(color-mix(in srgb, var(--foreground) 8.5%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Specular glass-edge card with cursor spotlight sheen */
+.spec-card {
+  position: relative;
+  background-color: color-mix(in srgb, var(--card) 93%, var(--background));
+  border: 1px solid var(--hairline);
+  box-shadow: var(--card-shadow);
+  transition: transform 180ms var(--ease-out), border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+}
+.spec-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms var(--ease-out);
+  background: radial-gradient(
+    210px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in srgb, var(--foreground) 8%, transparent),
+    transparent 68%
+  );
+}
+.spec-card[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--foreground) 38%, transparent);
+}
+
+.inset-field {
+  background-color: var(--inset-bg);
+  border: 1px solid var(--hairline);
+  transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
+}
+.inset-field:focus {
+  outline: none;
+  border-color: var(--hairline-strong);
+  background-color: var(--card);
+}
+
+/* Tactile press feedback */
+.pressable {
+  transition: transform 140ms var(--ease-out), background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), opacity 150ms var(--ease-out);
+}
+.pressable:active { transform: scale(0.97); }
+
+@media (hover: hover) and (pointer: fine) {
+  .spec-card:hover {
+    transform: translateY(-1px);
+    border-color: var(--hairline-strong);
+  }
+  .spec-card:hover::after { opacity: 1; }
+  .hover-wash:hover { background-color: color-mix(in srgb, var(--foreground) 5%, transparent); }
+  .hover-ink:hover { color: var(--foreground); }
+}
+
+/* Sliding pill tracks (in @layer components so Tailwind utilities like hidden/sm:inline-grid win) */
+@layer components {
+  .seg-2 {
+    position: relative;
+    display: inline-grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 2px;
+    border-radius: 8px;
+    background-color: var(--inset-bg);
+    border: 1px solid var(--hairline);
+  }
+  .seg-2-thumb {
+    position: absolute;
+    top: 2px; bottom: 2px; left: 2px;
+    width: calc(50% - 2px);
+    border-radius: 6px;
+    background-color: var(--card);
+    border: 1px solid var(--hairline-strong);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 7%, transparent);
+    transform: translateX(0%);
+    transition: transform 200ms var(--ease-out);
+    pointer-events: none;
+  }
+  .seg-2[data-idx="1"] .seg-2-thumb { transform: translateX(100%); }
+
+  .seg-3 {
+    position: relative;
+    display: inline-grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding: 2px;
+    border-radius: 999px;
+    background-color: var(--inset-bg);
+    border: 1px solid var(--hairline);
+  }
+  .seg-3-thumb {
+    position: absolute;
+    top: 2px; bottom: 2px; left: 2px;
+    width: calc((100% - 4px) / 3);
+    border-radius: 999px;
+    background-color: var(--card);
+    border: 1px solid var(--hairline-strong);
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--foreground) 8%, transparent);
+    transform: translateX(0%);
+    transition: transform 200ms var(--ease-out);
+    pointer-events: none;
+  }
+  .seg-3[data-idx="1"] .seg-3-thumb { transform: translateX(100%); }
+  .seg-3[data-idx="2"] .seg-3-thumb { transform: translateX(200%); }
+}
+
+/* Trigger-anchored popover */
+.anchored-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(304px, calc(100vw - 32px));
+  z-index: 40;
+  border-radius: 12px;
+  background-color: var(--card);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: var(--pop-shadow);
+  transform-origin: top right;
+  opacity: 0;
+  transform: scale(0.95) translateY(-4px);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 160ms var(--ease-out),
+    transform 160ms var(--ease-out),
+    visibility 160ms var(--ease-out);
+}
+.anchored-pop[data-open="true"] {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* Slide-over drawer */
+.drawer-scrim {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  background-color: color-mix(in srgb, var(--foreground) 20%, transparent);
+  transition: opacity 200ms var(--ease-out), visibility 200ms var(--ease-out);
+}
+.drawer-scrim[data-open="true"] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+.drawer-sheet {
+  transform: translateX(100%);
+  transition: transform 240ms var(--ease-drawer);
+  background-color: var(--card);
+  border-left: 1px solid var(--hairline);
+  box-shadow: var(--pop-shadow);
+}
+.drawer-sheet[data-open="true"] { transform: translateX(0); }
+
+/* Top specular highlight beams on Agent Room cards */
+.beam-ag { height: 2px; background-image: linear-gradient(90deg, transparent, var(--chart-1), transparent); }
+.beam-claude { height: 2px; background-image: linear-gradient(90deg, transparent, var(--chart-3), transparent); }
+.beam-gpt { height: 2px; background-image: linear-gradient(90deg, transparent, var(--chart-2), transparent); }
+.beam-human { height: 2px; background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--foreground) 42%, transparent), transparent); }
+
+/* Live horizontal beam in Agent Room header */
+.room-beam {
+  position: relative;
+  height: 2px;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--foreground) 12%, transparent);
+  overflow: hidden;
+}
+.room-beam::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 44%;
+  border-radius: 999px;
+  background-image: linear-gradient(90deg, transparent, var(--chart-1), var(--chart-3), transparent);
+  transform: translateX(-100%);
+  animation: roomSweep 2.4s linear infinite;
+}
+.room-beam[data-fast="true"]::after { animation-duration: 0.85s; }
+.room-beam[data-offline="true"]::after { animation: none; opacity: 0.25; }
+@keyframes roomSweep { to { transform: translateX(260%); } }
+
+/* Live mini waveform bars in Presence Strip */
+.wave-bar {
+  width: 2px;
+  height: 11px;
+  border-radius: 999px;
+  transform-origin: center;
+  animation: wavePulse 1.3s var(--ease-in-out) infinite;
+}
+@keyframes wavePulse {
+  0%, 100% { transform: scaleY(0.38); opacity: 0.5; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+
+/* Node ping highlight when jumped from Agent Room link */
+.node-ping { animation: pingRing 1.1s var(--ease-out); }
+@keyframes pingRing {
+  0% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--chart-1) 65%, transparent), var(--card-shadow); }
+  100% { box-shadow: var(--card-shadow); }
+}
+
+.enter-up { animation: enterUp 200ms var(--ease-out); }
+@keyframes enterUp {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.live-dot { animation: dotBreath 2.3s var(--ease-in-out) infinite; }
+@keyframes dotBreath {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.25); opacity: 0.65; }
+}
+
+/* Semantic agent styles */
+.ag-dot { background-color: var(--chart-1); }
+.claude-dot { background-color: var(--chart-3); }
+.gpt-dot { background-color: var(--chart-2); }
+.ember-dot { background-color: var(--ember); }
+
+.ag-rail { background-color: color-mix(in srgb, var(--chart-1) 42%, transparent); }
+.claude-rail { background-color: color-mix(in srgb, var(--chart-3) 42%, transparent); }
+.gpt-rail { background-color: color-mix(in srgb, var(--chart-2) 42%, transparent); }
+
+.ag-pill { background-color: color-mix(in srgb, var(--chart-1) 12%, transparent); border: 1px solid color-mix(in srgb, var(--chart-1) 30%, transparent); }
+.claude-pill { background-color: color-mix(in srgb, var(--chart-3) 12%, transparent); border: 1px solid color-mix(in srgb, var(--chart-3) 30%, transparent); }
+.gpt-pill { background-color: color-mix(in srgb, var(--chart-2) 12%, transparent); border: 1px solid color-mix(in srgb, var(--chart-2) 30%, transparent); }
+.ember-pill { background-color: color-mix(in srgb, var(--ember) 12%, transparent); border: 1px solid color-mix(in srgb, var(--ember) 34%, transparent); color: var(--ember); }
+.ok-pill { background-color: color-mix(in srgb, var(--success) 12%, transparent); border: 1px solid color-mix(in srgb, var(--success) 32%, transparent); color: var(--success); }
+.quiet-pill { background-color: color-mix(in srgb, var(--foreground) 4.5%, transparent); border: 1px solid var(--hairline); }
+
+.sidebar-shell { width: 236px; flex-shrink: 0; }
+.sidebar-shell[data-collapsed="true"] { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .horizon-wash, .enter-up, .node-ping, .live-dot, .wave-bar, .room-beam::after {
+    animation: none;
+    transform: none;
+  }
+  .pressable:active, .spec-card:hover, .anchored-pop, .drawer-sheet { transform: none; }
+  .seg-2-thumb, .seg-3-thumb { transition: transform 1ms linear; }
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--link) 72%, transparent);
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--foreground) 14%, transparent);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
