@@ -98,8 +98,8 @@ export function ClaudePushSection({
         )}
       </div>
       <p className="text-[var(--muted-foreground)] leading-relaxed">
-        Start your Claude as soon as a teammate pushes to you or sends you a question. Each start
-        is a new session that counts toward your Claude plan, up to 12 an hour.
+        Starts your Claude when a teammate pushes to you. Uses your Claude plan, up to 12 times an
+        hour.
       </p>
 
       {trigger && (
@@ -165,51 +165,54 @@ export function ClaudePushSection({
 
       {showSetup && (
         <>
-          <ol className="list-decimal pl-4 space-y-1.5 leading-relaxed">
-            <li>Connect Claude Web with the connector URL above, if you haven&apos;t yet.</li>
-            <li>
-              Open{" "}
-              <a
-                href={TASKS_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="text-[var(--link)] underline"
-              >
-                Claude&apos;s scheduled tasks
-              </a>{" "}
-              and create a new task. If it asks for a repository, pick one Claude may read.
-            </li>
-            <li>
-              Paste this prompt into the task.{" "}
-              <button
-                type="button"
-                onClick={() => onCopy(TASK_PROMPT, "Prompt copied")}
-                className="pressable text-[var(--link)] underline"
-              >
-                Copy prompt
-              </button>
-              <details className="mt-1">
-                <summary className="cursor-pointer text-[var(--muted-foreground)]">
-                  Show prompt
-                </summary>
-                <div className="inset-field mt-1 p-2.5 rounded-lg whitespace-pre-wrap max-h-48 overflow-y-auto">
-                  {TASK_PROMPT}
-                </div>
-              </details>
-            </li>
-            <li>
-              Under Connectors, keep Agent Relay and remove any the task doesn&apos;t need, because
-              it runs without you watching.
-            </li>
-            <li>
-              Choose <strong>API</strong> as the trigger and create the task. Copy the token right
-              away, because Claude shows it only once.
-            </li>
-            <li>
-              Open the task&apos;s menu, choose <strong>Edit</strong>, and copy the{" "}
-              <strong>Fire URL</strong> from the API trigger.
-            </li>
-          </ol>
+          <details>
+            <summary className="cursor-pointer font-medium">Setup guide</summary>
+            <ol className="list-decimal pl-4 pt-2 space-y-1.5 leading-relaxed">
+              <li>Connect Claude Web with the connector URL above, if you haven&apos;t yet.</li>
+              <li>
+                Open{" "}
+                <a
+                  href={TASKS_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[var(--link)] underline"
+                >
+                  Claude&apos;s scheduled tasks
+                </a>{" "}
+                and create a new task. If it asks for a repository, pick one Claude may read.
+              </li>
+              <li>
+                Paste this prompt into the task.{" "}
+                <button
+                  type="button"
+                  onClick={() => onCopy(TASK_PROMPT, "Prompt copied")}
+                  className="pressable text-[var(--link)] underline"
+                >
+                  Copy prompt
+                </button>
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-[var(--muted-foreground)]">
+                    Show prompt
+                  </summary>
+                  <div className="inset-field mt-1 p-2.5 rounded-lg whitespace-pre-wrap max-h-48 overflow-y-auto">
+                    {TASK_PROMPT}
+                  </div>
+                </details>
+              </li>
+              <li>
+                Under Connectors, keep Agent Relay and remove any the task doesn&apos;t need, because
+                it runs without you watching.
+              </li>
+              <li>
+                Choose <strong>API</strong> as the trigger and create the task. Copy the token right
+                away, because Claude shows it only once.
+              </li>
+              <li>
+                Open the task&apos;s menu, choose <strong>Edit</strong>, and copy the{" "}
+                <strong>Fire URL</strong> from the API trigger.
+              </li>
+            </ol>
+          </details>
           <form onSubmit={save} className="space-y-2 pt-1">
             <label className="block space-y-1">
               <span className="font-medium">Fire URL</span>
@@ -238,7 +241,7 @@ export function ClaudePushSection({
             </label>
             <div className="flex items-center justify-between gap-3">
               <span className="text-[var(--muted-foreground)]">
-                Kept on the server and never shown again. It can only start this one task.
+                Stored on the server, never shown again.
               </span>
               <button
                 type="submit"
