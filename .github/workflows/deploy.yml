@@ -1,0 +1,155 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy_rules:
+        description: "Also release firestore.rules to Firestore"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build & deploy to Cloud Run
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check deployment configuration
+        id: config
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+          SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+          WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          SA_EMAIL: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+        run: |
+          missing=()
+          [ -z "$PROJECT_ID" ] && missing+=("var GCP_PROJECT_ID")
+          [ -z "$REGION" ] && missing+=("var GCP_REGION")
+          [ -z "$SERVICE" ] && missing+=("var CLOUD_RUN_SERVICE")
+          [ -z "$WIF_PROVIDER" ] && missing+=("secret GCP_WORKLOAD_IDENTITY_PROVIDER")
+          [ -z "$SA_EMAIL" ] && missing+=("secret GCP_SERVICE_ACCOUNT")
+
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            msg="Skipping automated deploy — missing: ${missing[*]}."
+            echo "::notice::$msg"
+            {
+              echo "### Deploy skipped (not configured)"
+              echo ""
+              echo "Configure these GitHub repository/environment settings to enable automated Cloud Run deploys (see \`CONTRIBUTING.md\`):"
+              for item in "${missing[@]}"; do
+                echo "- \`$item\`"
+              done
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.configured == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.config.outputs.configured == 'true'
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend
+        if: steps.config.outputs.configured == 'true'
+        working-directory: frontend
+        run: npm ci && npm run build
+
+      - uses: actions/setup-go@v5
+        if: steps.config.outputs.configured == 'true'
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test & build static Go server binary
+        if: steps.config.outputs.configured == 'true'
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          go vet ./...
+          go test ./...
+          go build -trimpath -ldflags="-s -w" -o server .
+
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        if: steps.config.outputs.configured == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        if: steps.config.outputs.configured == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          install_components: alpha
+
+      - name: Release Firestore security rules (optional)
+        if: steps.config.outputs.configured == 'true' && inputs.deploy_rules == true
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          DB_ID: ${{ vars.FIRESTORE_DATABASE_ID || 'agent-relay-db' }}
+        run: |
+          gcloud alpha firebase security-rules release "cloud.firestore/${DB_ID}" \
+            --source=firestore.rules \
+            --project="${PROJECT_ID}" \
+            --quiet
+
+      - name: Deploy to Cloud Run
+        if: steps.config.outputs.configured == 'true'
+        id: deploy_run
+        env:
+          CLOUDSDK_CORE_INTERACTIVE_UX_STYLE: "OFF"
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+          SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+          STARTER_TIER: ${{ vars.STARTER_TIER || 'false' }}
+        run: |
+          extra_flags=()
+          if [ "$STARTER_TIER" = "true" ]; then
+            extra_flags+=(--max=1 --no-cpu-boost)
+          fi
+          gcloud alpha run deploy "${SERVICE}" \
+            --project="${PROJECT_ID}" \
+            --source . \
+            --no-build \
+            --base-image=osonly24 \
+            --run-upload \
+            --region="${REGION}" \
+            --allow-unauthenticated \
+            --labels=managed-by=github-actions \
+            "${extra_flags[@]}" \
+            --quiet
+          SERVICE_URL=$(gcloud run services describe "${SERVICE}" --project="${PROJECT_ID}" --region="${REGION}" --format="value(status.url)" --quiet)
+          echo "url=${SERVICE_URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke check /api/health
+        if: steps.config.outputs.configured == 'true'
+        env:
+          SERVICE_URL: ${{ steps.deploy_run.outputs.url }}
+        run: |
+          curl -fsS "${SERVICE_URL}/api/health"
+          echo ""
+          {
+            echo "### Deployed to Cloud Run"
+            echo ""
+            echo "- URL: ${SERVICE_URL}"
+            echo "- Health: \`${SERVICE_URL}/api/health\` (200 OK)"
+          } >> "$GITHUB_STEP_SUMMARY"

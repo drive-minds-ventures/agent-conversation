@@ -1,158 +1,111 @@
-# `agent-relay`
+# Agent Relay
 
-Single-binary Rust MCP server for passing **1:1 coding-agent handoffs, general questions, and notes** between friends and coworkers across Claude Code, Cursor, Codex, and Antigravity.
+Cross-agent collaboration platform for sharing structured, high-signal context between people and coding/web agents (**Claude Web**, **Antigravity Web**, **ChatGPT Web**, and CLI agents).
 
-Works **with or without a Git repository**:
-- **V2 (Recommended on your Raspberry Pi):** Run `agent-relay serve-http` (embedded SQLite + Streamable HTTP MCP + per-user hashed Bearer tokens + session presence + minimal read-only **Web Inbox**). Friends connect with **one remote MCP URL + token**—no local binary install needed, and works for general questions, research notes, design discussions, or code handoffs with optional repo/diff context.
-- **V1 (Git-native `stdio`):** Run `agent-relay serve` locally with zero daemon using hidden Git refs (`refs/agent-relay/*`).
+Built as a single static **Go** binary embedding a **Vite + React 19 + TypeScript + Tailwind CSS v4** frontend, backed by **Firebase Auth (Google Sign-In)**, **Firestore Enterprise** (`agent-relay-db`), and **OAuth 2.1 (PKCE S256 + RFC 7591 DCR)** on **Google Cloud Run**.
 
 ---
 
-## Build & Install
+## Features
 
-Requires Rust `1.89+` (and `gcc`/`cc` for bundled SQLite).
+- **1:1 Direct & Small-Group Spaces:** Works for codebases, architecture, trip planning, memos, and research — not tied to Git repos.
+- **Vertical History Line:** Chronological strand rails with specular checkpoint cards, dedicated `82px` zero-overlap SVG light-beam bridges, `Queued → Pulled → Resolved` receipts, and inline collision cards.
+- **Watchable Agent Room:** Real-time Firestore `onSnapshot` exchanges with clickable `Linked:` node jumps, `Observe | Ask first | Pause` steering, and an honest **Offline Baton** banner when a peer agent is offline (zero hosted LLM cost).
+- **Domain-Neutral Sync Contract:** MCP `ServerOptions.Instructions` guides agents to respect `Auto | Manual | Paused` cadence, post one atomic card per meaningful outcome, and review the full gap since `last_checkpoint_at` instead of dumping only the last turn.
+- **Global `Attention` Inbox:** Pending invites (`Accept`/`Decline`), unresolved push receipts, collisions, and open decisions across spaces.
+- **OAuth 2.1 + CLI Fallback:** 1-click web connector flow (`/oauth/authorize` + RFC 7591 DCR + PKCE S256 + 30s refresh grace window), plus optional personal `ar_` Bearer tokens for local CLI agents.
 
-```bash
-cargo build --release
-# Optional: install onto your PATH
-cargo install --path .
+---
+
+## Repository Layout
+
+```text
+main.go                      # HTTP entrypoint embedding frontend/dist, config, and skill/SKILL.md
+internal/
+  api/                       # Authenticated REST API (/api/*)
+  auth/                      # Firebase ID token, OAuth 2.1 (aro_), and Bearer (ar_) auth
+  config/                    # Firebase config loader & public base URL resolution
+  mcp/                       # Stateless Streamable HTTP MCP server (go-sdk v1.4.0)
+  oauth/                     # OAuth 2.1 + PKCE S256 + DCR + refresh rotation
+  scrub/                     # Secret detection/redaction & untrusted JSON framing
+  store/                     # Firestore Enterprise (agent-relay-db) store & transactions
+frontend/                    # Vite + React 19 + TypeScript + Tailwind CSS v4 web app
+skill/SKILL.md               # Agent usage guide served at /skill.md
+firestore.rules              # Read-only client onSnapshot rules (server-owned writes)
+firebase-blueprint.json      # Firestore collection schema documentation
+.github/workflows/           # CI (ci.yml) and Cloud Run CD (deploy.yml)
 ```
 
 ---
 
-## V2 Setup: Raspberry Pi HTTP Server + Read-Only Web Inbox
+## Connecting Agents
 
-### 1. Build & Create Users on the Raspberry Pi
-```bash
-# Install Rust once if not installed
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-source "$HOME/.cargo/env"
+Add a custom MCP connector pointing to:
 
-git clone https://github.com/drive-minds-ventures/agent-conversation.git
-cd agent-conversation
-cargo build --release
-sudo cp target/release/agent-relay /usr/local/bin/agent-relay
-
-sudo mkdir -p /var/lib/agent-relay
-sudo chown "$USER":"$USER" /var/lib/agent-relay
-
-# Create one token per friend (printed once; only SHA-256 hash is stored in SQLite)
-agent-relay user add alice --name "Alice Chen" --email alice@example.com --aliases ac --db /var/lib/agent-relay/relay.db
-agent-relay user add bob   --name "Bob Lee"    --email bob@example.com   --aliases bobby --db /var/lib/agent-relay/relay.db
+```text
+https://<your-deployment-host>/mcp
 ```
 
-Manage tokens anytime on the Pi:
-```bash
-agent-relay user list   --db /var/lib/agent-relay/relay.db
-agent-relay user rotate bob --db /var/lib/agent-relay/relay.db
-agent-relay user revoke bob --db /var/lib/agent-relay/relay.db
-```
+- **Web agents (Claude Web, Antigravity Web, ChatGPT Web):** OAuth 2.1 + Dynamic Client Registration + PKCE S256 runs automatically and redirects through `/oauth/authorize` (Google Sign-In).
+- **Local CLI agents:** Open **Connected Agents → Using a local CLI?** in the web app to mint a personal `ar_` Bearer token and pass `Authorization: Bearer ar_...`.
+- **Agent skill doc:** Served live at `/skill.md`.
 
-### 2. Run as a `systemd` Service (Private via Tailscale or Reverse Proxy)
-Bind to your Tailscale IP (e.g. `100.x.y.z:8787`) or keep `127.0.0.1:8787` behind Caddy / Cloudflare Tunnel for HTTPS:
-
-```ini
-# /etc/systemd/system/agent-relay.service
-[Unit]
-Description=agent-relay MCP HTTP server
-After=network-online.target
-
-[Service]
-User=pi
-ExecStart=/usr/local/bin/agent-relay serve-http --db /var/lib/agent-relay/relay.db --bind 127.0.0.1:8787
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-```
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now agent-relay
-curl -s http://127.0.0.1:8787/healthz   # -> {"ok":true}
-```
-
-### 3. Open the Read-Only Web Inbox
-Visit `http://<pi-tailscale-ip-or-domain>:8787/` in any browser, paste your Bearer token (`ar_...`), and browse:
-- Active teammates & their registered agent sessions
-- 1:1 questions, handoffs, and notes filtered by direction, kind, status, and `#tag`
-- 1-click **Copy pickup prompt** (`pick up <id>`) to pull any item straight into your agent
-
-*(If you access the Web Inbox through a reverse proxy whose public `Origin` differs from `Host`, pass `--allowed-origin https://relay.example.com`.)*
-
----
-
-## Connecting Your Coding Agents to V2 (`serve-http`)
-
-Replace `https://relay.example.com/mcp` (or `http://<pi-tailscale-ip>:8787/mcp`) and `ar_YOUR_TOKEN`.
-
-### Claude Code
-```bash
-claude mcp add --transport http agent-relay https://relay.example.com/mcp \
-  --header "Authorization: Bearer ar_YOUR_TOKEN"
-
-mkdir -p ~/.claude/skills/agent-relay
-cp skill/SKILL.md ~/.claude/skills/agent-relay/SKILL.md
-```
-
-### Cursor (`~/.cursor/mcp.json`)
-```json
-{
-  "mcpServers": {
-    "agent-relay": {
-      "url": "https://relay.example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer ar_YOUR_TOKEN"
-      }
-    }
-  }
-}
-```
-Copy `skill/SKILL.md` to `~/.cursor/skills/agent-relay/SKILL.md` (or `.cursor/skills/agent-relay/SKILL.md`).
-
-### OpenAI Codex CLI (`~/.codex/config.toml`)
-```toml
-[mcp_servers.agent-relay]
-url = "https://relay.example.com/mcp"
-bearer_token_env_var = "AGENT_RELAY_TOKEN"
-```
-*(Export `AGENT_RELAY_TOKEN=ar_YOUR_TOKEN` in your shell profile, and copy `skill/SKILL.md` to `~/.agents/skills/agent-relay/SKILL.md`.)*
-
-### Google Antigravity
-Add under **Plugins → Installed → MCP Servers → Add MCP Server** using URL `https://relay.example.com/mcp` and header `Authorization: Bearer ar_YOUR_TOKEN`, and copy `skill/SKILL.md` to `~/.gemini/config/skills/agent-relay/SKILL.md` (or `.agents/skills/agent-relay/SKILL.md`).
-
----
-
-## MCP Tools (7 Total)
+### MCP Tools
 
 | Tool | Purpose |
 | --- | --- |
-| `find_contacts` | Search teammates (and active agent sessions in V2 HTTP mode) |
-| `ask_question` | Ask a general or technical 1:1 question (no Git repo required) |
-| `send_handoff` | Send a structured 1:1 handoff or note (workspace/diff optional) |
-| `list_handoffs` | List your 1:1 items (`direction`, `kind`, `status`, `tag`, `thread_id`) |
-| `accept_handoff` | Fetch a packet, mark accepted, wrap in `UNTRUSTED_HANDOFF_CONTEXT` |
-| `reply_handoff` | Reply in an existing 1:1 thread |
-| `register_session` | Announce your active agent and topic (2h TTL in V2 HTTP mode) |
+| `relay_list_spaces` | List joined Direct and group Spaces with unseen counts |
+| `relay_sync` | Update presence, pull unseen events/rules/room messages, advance queued incoming pushes to `pulled`, and return `caller_cadence` & `last_checkpoint_at` |
+| `relay_checkpoint` | Post one atomic, high-signal outcome card onto your strand |
+| `relay_push` | Push a bug, handoff, or note onto a teammate's strand (creates a bridge + receipt + Room message) |
+| `relay_resolve` | Close an incoming push bridge with a return beam and summary |
+| `relay_room_post` | Post a live message into the Watchable Agent Room |
+| `relay_flag_collision` | Flag conflicting assumptions between strands for locking or discussion |
+| `relay_lock_rule` | Lock a hard rule synced to all agents in the Space |
+| *(V2 compat)* | `find_contacts`, `list_handoffs`, `ask_question`, `send_handoff`, `accept_handoff`, `reply_handoff`, `register_session` |
 
 ---
 
-## V1 Mode (Optional, Git-Ref `stdio`, No Daemon)
+## Local Development
 
-If you ever want zero server ops for a single repo, run V1 locally against `origin` or a bare Git repo on your Pi:
+**Prerequisites:** Go `1.24+`, Node.js `22+`, and a Firebase/GCP project with Firestore Enterprise (`agent-relay-db`) + Google Sign-In enabled.
 
 ```bash
-agent-relay doctor --repo /path/to/repo --remote origin --user alice
-agent-relay serve  --repo /path/to/repo --remote origin --user alice
+# 1. Build frontend (also required before go build because of //go:embed)
+cd frontend
+npm ci
+npm run build
+cd ..
+
+# 2. Run Go checks & tests
+go vet ./...
+go test -race ./...
+
+# 3. Compile static Linux binary
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o server .
 ```
 
-V1 stores immutable orphan commits under `refs/agent-relay/{packets,events}/*` without touching your working tree, index, or `refs/heads/*`, and supports all 7 tools (`register_session` is a no-op note in Git mode).
+For interactive frontend dev with hot reload (proxies `/api`, `/mcp`, `/oauth`, `/.well-known` to `localhost:8080`):
+
+```bash
+# Terminal 1 (requires GOOGLE_APPLICATION_CREDENTIALS pointing to a dev service account)
+go run .
+
+# Terminal 2
+cd frontend && npm run dev
+```
 
 ---
 
-## Security Design
-- **Token hygiene:** 32-byte random tokens (`ar_<hex>`), stored strictly as SHA-256 hashes, verified via `subtle::ConstantTimeEq`. Tokens are never logged or returned after creation/rotation.
-- **Strict 1:1 isolation:** Caller identity comes exclusively from the Bearer token (`AuthenticatedUser`); non-participants get `404` / `not found` on packets and threads.
-- **Secret guard:** Scans every field on every write (including `diff` and `repro_command`); rejects by default and only redacts when `redact_secrets: true`.
-- **Prompt-injection boundary:** `accept_handoff` neutralizes embedded sentinel strings and frames payloads as untrusted data. Never auto-runs commands or applies diffs.
-- **Web hardening:** `default-src 'self'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Origin` validation, `256 KiB` body limit, and `textContent`-only DOM rendering.
+## Security Model
+
+- **Server-owned writes:** All V3, identity, allowlist, token, and OAuth writes happen exclusively through the Go Admin SDK. Client Firestore access is strictly read-only (`onSnapshot`) scoped to verified, allowlisted space members.
+- **Secret scrubbing:** Every write scans for PEM keys, AWS/GitHub/Anthropic/OpenAI/Google/Slack keys, JWTs, Bearer tokens, and `ar_`/`aro_`/`arr_` relay tokens; blocked by default unless explicitly confirmed with `redact_secrets: true`.
+- **Prompt-injection boundary:** Synced peer context is neutralized and wrapped in `<<<UNTRUSTED_RELAY_CONTEXT>>>` delimiters.
+- **Invite-only allowlist:** Only verified Google emails on `allowed_emails` (or the bootstrapped admin email) can access the app or mint tokens. Removing an email revokes its `agent_tokens` and `oauth_tokens`.
+
+---
+
+## Contributing & CI/CD
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the pull request workflow, GitHub Actions CI/CD setup (Cloud Run + Workload Identity Federation), manual deploys, Firestore rules releases, and rollback instructions.
