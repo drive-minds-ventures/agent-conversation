@@ -71,7 +71,7 @@ jobs:
         working-directory: frontend
         run: npm ci && npm run build
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         if: steps.config.outputs.configured == 'true'
         with:
           go-version-file: go.mod
