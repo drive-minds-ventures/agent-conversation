@@ -8,6 +8,7 @@ import (
 
 	"github.com/drive-minds-ventures/agent-conversation/internal/auth"
 	"github.com/drive-minds-ventures/agent-conversation/internal/config"
+	"github.com/drive-minds-ventures/agent-conversation/internal/livepush"
 	"github.com/drive-minds-ventures/agent-conversation/internal/oauth"
 	"github.com/drive-minds-ventures/agent-conversation/internal/scrub"
 	"github.com/drive-minds-ventures/agent-conversation/internal/store"
@@ -17,6 +18,7 @@ type Server struct {
 	Store *store.Store
 	Auth  *auth.Authenticator
 	OAuth *oauth.Server
+	Push  *livepush.Notifier
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -35,6 +37,12 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tokens", s.handleTokensList)
 	mux.HandleFunc("POST /api/tokens", s.handleTokensCreate)
 	mux.HandleFunc("DELETE /api/tokens/{id}", s.handleTokensDelete)
+
+	// Live push: the caller's own Claude scheduled task
+	mux.HandleFunc("GET /api/claude-trigger", s.handleClaudeTriggerGet)
+	mux.HandleFunc("PUT /api/claude-trigger", s.handleClaudeTriggerSave)
+	mux.HandleFunc("DELETE /api/claude-trigger", s.handleClaudeTriggerDelete)
+	mux.HandleFunc("POST /api/claude-trigger/test", s.handleClaudeTriggerTest)
 
 	// Admin email allowlist management
 	mux.HandleFunc("GET /api/members", s.handleMembersList)
@@ -544,6 +552,7 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	s.Push.SpacePush(r.Context(), u, r.PathValue("id"), res)
 	writeJSON(w, http.StatusCreated, res)
 }
 

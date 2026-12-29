@@ -144,3 +144,14 @@ export interface MePayload {
   tokens: TokenMeta[];
   mcpUrl: string;
 }
+
+export interface ClaudeTriggerPayload {
+  trigger: {
+    routineId: string;
+    needsReconnect: boolean;
+    lastError: string;
+    lastSessionUrl: string;
+    lastFiredAt: string | null;
+    createdAt: string;
+  } | null;
+}

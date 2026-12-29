@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AGENTS } from "../lib/agents";
 import { apiFetch, delJson, postJson, putJson } from "../lib/api";
+import { ClaudePushSection } from "./ClaudePushSection";
 import type {
   AllowedEmailEntry,
   OAuthSession,
@@ -448,6 +449,8 @@ export function ConnectedAgentsDrawerContent({
             })}
           </div>
         </section>
+
+        <ClaudePushSection onToast={onToast} onCopy={onCopy} />
 
         {sessions.length > 0 && (
           <section className="space-y-2">

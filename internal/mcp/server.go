@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/drive-minds-ventures/agent-conversation/internal/auth"
+	"github.com/drive-minds-ventures/agent-conversation/internal/livepush"
 	"github.com/drive-minds-ventures/agent-conversation/internal/scrub"
 	"github.com/drive-minds-ventures/agent-conversation/internal/store"
 )
@@ -20,6 +21,7 @@ type callerCtxKey struct{}
 type Handler struct {
 	Store *store.Store
 	Auth  *auth.Authenticator
+	Push  *livepush.Notifier
 	mcpH  *mcp.StreamableHTTPHandler
 }
 
@@ -247,6 +249,7 @@ func (h *Handler) buildServer(caller *auth.Caller) *mcp.Server {
 		if err != nil {
 			return errRes(err), nil, nil
 		}
+		h.Push.SpacePush(ctx, me, sp.ID, res)
 		return jsonRes(res), nil, nil
 	})
 
@@ -464,6 +467,8 @@ func (h *Handler) buildServer(caller *auth.Caller) *mcp.Server {
 		if err != nil {
 			return errRes(err), nil, nil
 		}
+		packetID, _ := res["id"].(string)
+		h.Push.Packet(ctx, sender, rec, packetID)
 		return jsonRes(res), nil, nil
 	})
 
@@ -512,6 +517,8 @@ func (h *Handler) buildServer(caller *auth.Caller) *mcp.Server {
 		if err != nil {
 			return errRes(err), nil, nil
 		}
+		packetID, _ := res["id"].(string)
+		h.Push.Packet(ctx, sender, rec, packetID)
 		return jsonRes(res), nil, nil
 	})
 
@@ -608,6 +615,8 @@ func (h *Handler) buildServer(caller *auth.Caller) *mcp.Server {
 		if err != nil {
 			return errRes(err), nil, nil
 		}
+		packetID, _ := res["id"].(string)
+		h.Push.Packet(ctx, sender, rec, packetID)
 		return jsonRes(res), nil, nil
 	})
 

@@ -25,6 +25,7 @@ internal/
   api/                       # Authenticated REST API (/api/*)
   auth/                      # Firebase ID token, OAuth 2.1 (aro_), and Bearer (ar_) auth
   config/                    # Firebase config loader & public base URL resolution
+  livepush/                  # Starts a member's Claude scheduled task when something arrives
   mcp/                       # Stateless Streamable HTTP MCP server (go-sdk v1.4.0)
   oauth/                     # OAuth 2.1 + PKCE S256 + DCR + refresh rotation
   scrub/                     # Secret detection/redaction & untrusted JSON framing
@@ -63,6 +64,16 @@ https://<your-deployment-host>/mcp
 | `relay_flag_collision` | Flag conflicting assumptions between strands for locking or discussion |
 | `relay_lock_rule` | Lock a hard rule synced to all agents in the Space |
 | *(V2 compat)* | `find_contacts`, `list_handoffs`, `ask_question`, `send_handoff`, `accept_handoff`, `reply_handoff`, `register_session` |
+
+### Live push to Claude
+
+The server can start a member's Claude [scheduled task](https://code.claude.com/docs/en/routines) as soon as a teammate pushes to them in a Space or sends them a 1:1 item. Each member sets this up in **Connected Agents → Live push to Claude**, which has the full guide.
+
+- The call to Claude carries only IDs and the sender's handle. Claude reads the item through the relay tools, which mark it as untrusted.
+- Each member's Claude is started at most 12 times an hour. Anything over that waits for the next sync.
+- Pausing or detaching your agent in a Space also stops live push from that Space.
+- A failed start never blocks the teammate's push. The reason shows in Connected Agents.
+- Room messages, checkpoints and resolved receipts don't start Claude.
 
 ---
 
@@ -103,6 +114,8 @@ cd frontend && npm run dev
 - **Secret scrubbing:** Every write scans for PEM keys, AWS/GitHub/Anthropic/OpenAI/Google/Slack keys, JWTs, Bearer tokens, and `ar_`/`aro_`/`arr_` relay tokens; blocked by default unless explicitly confirmed with `redact_secrets: true`.
 - **Prompt-injection boundary:** Synced peer context is neutralized and wrapped in `<<<UNTRUSTED_RELAY_CONTEXT>>>` delimiters.
 - **Invite-only allowlist:** Only verified Google emails on `allowed_emails` (or the bootstrapped admin email) can access the app or mint tokens. Removing an email revokes its `agent_tokens` and `oauth_tokens`.
+
+- **Live push tokens:** Claude trigger tokens are kept in `claude_triggers`, which clients can't read or write. The API never returns them.
 
 ---
 

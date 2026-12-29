@@ -16,6 +16,7 @@ import (
 	"github.com/drive-minds-ventures/agent-conversation/internal/api"
 	"github.com/drive-minds-ventures/agent-conversation/internal/auth"
 	"github.com/drive-minds-ventures/agent-conversation/internal/config"
+	"github.com/drive-minds-ventures/agent-conversation/internal/livepush"
 	relaymcp "github.com/drive-minds-ventures/agent-conversation/internal/mcp"
 	"github.com/drive-minds-ventures/agent-conversation/internal/oauth"
 	"github.com/drive-minds-ventures/agent-conversation/internal/store"
@@ -56,8 +57,10 @@ func main() {
 
 	au := &auth.Authenticator{Store: st}
 	oa := &oauth.Server{Store: st}
+	push := &livepush.Notifier{Store: st, Claude: livepush.NewClaudeClient()}
 	mcpHandler := relaymcp.NewHandler(st, au)
-	apiServer := &api.Server{Store: st, Auth: au, OAuth: oa}
+	mcpHandler.Push = push
+	apiServer := &api.Server{Store: st, Auth: au, OAuth: oa, Push: push}
 
 	mux := http.NewServeMux()
 	apiServer.Register(mux)

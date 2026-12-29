@@ -12,6 +12,8 @@ rules_version = '2';
 // Collection handles (ID: normalized handle, server-only) -> uid, createdAt
 // Collection allowed_emails (ID: lowercase Google email, server-only) -> email, addedBy, createdAt
 // Collection agent_tokens (ID: SHA-256 hex digest, server-only) -> uid, email, prefix, label, revoked, createdAt
+// Collection claude_triggers (ID: Firebase Auth UID, server-only) -> uid, email, routineId, token,
+//   needsReconnect, lastError, lastSessionUrl, lastFiredAt, hourStart, hourCount, createdAt
 // Collection oauth_clients (ID: clientId, server-only) -> clientId, clientName, redirectUris, tokenEndpointAuthMethod, createdAt
 // Collection oauth_codes (ID: SHA-256 hex digest, server-only) -> clientId, uid, email, redirectUri, codeChallenge, used, expiresAt
 // Collection oauth_tokens (ID: SHA-256 hex digest, server-only) -> kind, sessionId, clientId, uid, email, revoked, expiresAt
@@ -43,7 +45,7 @@ rules_version = '2';
 // - spaces/{spaceId}/messages/{messageId}: get/list allowlisted space members; write denied
 // - invites/{inviteId}: get/list allowlisted members where toUid or fromUid == request.auth.uid; write denied
 // - packets/{packetId}: get/list allowlisted participants; create/delete denied; update participants status ('accepted' recipient-only from 'open', 'closed' from non-'closed') + updatedAt == request.time
-// - handles, allowed_emails, agent_tokens, oauth_clients, oauth_codes, oauth_tokens, fallback: read/write denied
+// - handles, allowed_emails, agent_tokens, claude_triggers, oauth_clients, oauth_codes, oauth_tokens, fallback: read/write denied
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -149,6 +151,10 @@ service cloud.firestore {
     }
 
     match /agent_tokens/{tokenHash} {
+      allow read, write: if false;
+    }
+
+    match /claude_triggers/{userId} {
       allow read, write: if false;
     }
 
