@@ -97,7 +97,7 @@ jobs:
 
       - name: Set up gcloud
         if: steps.config.outputs.configured == 'true'
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@v3
         with:
           install_components: alpha
 
