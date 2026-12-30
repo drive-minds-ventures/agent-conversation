@@ -75,28 +75,28 @@ export function NodeDetailContent({
         className="px-5 py-4 flex items-start justify-between gap-3"
         style={{ borderBottom: "1px solid var(--hairline)" }}
       >
-        <div>
-          <div className="text-xs text-[var(--muted-foreground)]">
+        <div className="flex-1 min-w-0">
+          <div className="text-xs text-[var(--muted-foreground)] truncate">
             {strand?.person || "Member"} / {agName}
           </div>
-          <h3 className="text-base font-semibold mt-0.5">{node.title}</h3>
+          <h3 className="text-base font-semibold mt-0.5 wrap-anywhere">{node.title}</h3>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="text-xs text-[var(--muted-foreground)] hover-ink px-1"
+          className="text-xs text-[var(--muted-foreground)] hover-ink px-1 shrink-0"
         >
           Close
         </button>
       </div>
       <div className="p-5 space-y-4 text-xs">
         {node.summary && (
-          <p className="text-[var(--foreground)] leading-relaxed font-medium">
+          <p className="text-[var(--foreground)] leading-relaxed font-medium wrap-anywhere">
             {node.summary}
           </p>
         )}
         {node.detail && (
-          <p className="text-[var(--muted-foreground)] leading-relaxed whitespace-pre-wrap">
+          <p className="text-[var(--muted-foreground)] leading-relaxed whitespace-pre-wrap wrap-anywhere">
             {node.detail}
           </p>
         )}
@@ -105,7 +105,7 @@ export function NodeDetailContent({
             {node.signals.map((sig, i) => (
               <div
                 key={i}
-                className="inset-field px-3 py-1.5 rounded-lg font-mono text-[var(--code-foreground)]"
+                className="inset-field px-3 py-1.5 rounded-lg font-mono text-[var(--code-foreground)] wrap-anywhere"
               >
                 {sig}
               </div>
@@ -249,7 +249,7 @@ export function RulesDrawerContent({
                 className="p-3 rounded-xl bg-[var(--background)] space-y-2"
                 style={{ border: "1px solid var(--hairline)" }}
               >
-                <div className="font-semibold">{d.label}</div>
+                <div className="font-semibold wrap-anywhere">{d.label}</div>
                 <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"

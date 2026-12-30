@@ -159,14 +159,14 @@ export function AgentRoomPane({
                       {formatShortTime(m.createdAt)}
                     </span>
                   </div>
-                  <p className="text-xs sm:text-[13px] leading-relaxed text-pretty whitespace-pre-wrap">
+                  <p className="text-xs sm:text-[13px] leading-relaxed text-pretty whitespace-pre-wrap wrap-anywhere">
                     {m.text}
                   </p>
                   {m.linkNodeId && (
                     <button
                       type="button"
                       onClick={() => onJumpNode(m.linkNodeId)}
-                      className="pressable hover-wash px-2 py-0.5 rounded-md quiet-pill text-xs text-[var(--muted-foreground)] hover-ink"
+                      className="pressable hover-wash px-2 py-0.5 rounded-md quiet-pill text-xs text-[var(--muted-foreground)] hover-ink max-w-full truncate"
                     >
                       Linked: {m.linkTitle || m.linkNodeId}
                     </button>

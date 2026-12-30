@@ -128,7 +128,7 @@ export function WorkspaceView({
               No checkpoints yet. Open Claude Web or Antigravity Web and paste this line to
               link your first thread:
             </p>
-            <div className="inset-field rounded-xl px-4 py-3 text-left font-mono text-xs text-[var(--code-foreground)]">
+            <div className="inset-field rounded-xl px-4 py-3 text-left font-mono text-xs text-[var(--code-foreground)] wrap-anywhere">
               {promptText}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">

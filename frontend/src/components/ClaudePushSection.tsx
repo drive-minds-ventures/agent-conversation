@@ -192,7 +192,7 @@ export function ClaudePushSection({
                 <summary className="cursor-pointer text-[var(--muted-foreground)]">
                   Show prompt
                 </summary>
-                <div className="inset-field mt-1 p-2.5 rounded-lg whitespace-pre-wrap max-h-48 overflow-y-auto">
+                <div className="inset-field mt-1 p-2.5 rounded-lg whitespace-pre-wrap wrap-anywhere max-h-48 overflow-y-auto">
                   {TASK_PROMPT}
                 </div>
               </details>
