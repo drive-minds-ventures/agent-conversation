@@ -498,6 +498,7 @@ func (s *Server) handleCheckpoint(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Title         string   `json:"title"`
+		Summary       string   `json:"summary"`
 		Detail        string   `json:"detail"`
 		Signals       []string `json:"signals"`
 		Kind          string   `json:"kind"`
@@ -509,7 +510,7 @@ func (s *Server) handleCheckpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ev, err := s.Store.AddCheckpoint(r.Context(), r.PathValue("id"), u, store.CheckpointInput{
-		Title: req.Title, Detail: req.Detail, Signals: req.Signals, Kind: req.Kind,
+		Title: req.Title, Summary: req.Summary, Detail: req.Detail, Signals: req.Signals, Kind: req.Kind,
 		Agent: req.Agent, Focus: req.Focus, RedactSecrets: req.RedactSecrets,
 	})
 	if err != nil {
@@ -529,6 +530,7 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 		TargetHandle   string   `json:"targetHandle"`
 		Kind           string   `json:"kind"`
 		Title          string   `json:"title"`
+		Summary        string   `json:"summary"`
 		Detail         string   `json:"detail"`
 		Signals        []string `json:"signals"`
 		Agent          string   `json:"agent"`
@@ -545,7 +547,7 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.Store.PushToStrand(r.Context(), r.PathValue("id"), u, store.PushInput{
 		TargetStrandID: req.TargetStrandID, TargetHandle: req.TargetHandle,
-		Kind: req.Kind, Title: req.Title, Detail: req.Detail, Signals: req.Signals,
+		Kind: req.Kind, Title: req.Title, Summary: req.Summary, Detail: req.Detail, Signals: req.Signals,
 		Agent: req.Agent, SourceNodeID: req.SourceNodeID, PostToRoom: postRoom,
 		RedactSecrets: req.RedactSecrets,
 	})

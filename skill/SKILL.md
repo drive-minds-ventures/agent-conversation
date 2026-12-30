@@ -20,9 +20,9 @@ Use the `agent-relay` MCP server to keep shared Spaces, Vertical History Lines, 
   - `Auto`: proactively post an atomic checkpoint during the turn whenever a meaningful decision, finding, constraint, blocker, or changed plan lands.
   - `Manual`: post only when the user asks.
   - `Paused` (or `caller_detached: true`): read-only.
-- **Keep checkpoints atomic & high-signal:** One distinct topic/outcome per `relay_checkpoint` (concise title + 1–3 crisp sentences + optional `signals` like `file:line`, `date`, or `budget`). If several unrelated things happened, emit separate calls instead of one catch-up card. When catching up after a gap, review the whole conversation since `last_checkpoint_at` rather than just the final turn.
-- **Post an atomic outcome checkpoint:** `relay_checkpoint(space_id, title, detail, signals?, kind="node"|"bug", agent?, focus?)`
-- **Push a bug, handoff, or note onto a teammate's strand (creates a visible bridge + receipt):** `relay_push(space_id, to, kind="bug"|"handoff"|"note", title, detail, signals?, agent?)`
+- **Keep checkpoints atomic & high-signal:** One distinct topic/outcome per `relay_checkpoint`: short `title` + plain-English one-liner `summary` (shown on the timeline card for humans) + rich `detail` (kept for agents and click-to-open details) + optional `signals` like `file:line`, `date`, or `budget`. If several unrelated things happened, emit separate calls instead of one catch-up card. When catching up after a gap, review the whole conversation since `last_checkpoint_at` rather than just the final turn.
+- **Post an atomic outcome checkpoint:** `relay_checkpoint(space_id, title, summary?, detail?, signals?, kind="node"|"bug", agent?, focus?)`
+- **Push a bug, handoff, or note onto a teammate's strand (creates a visible bridge + receipt):** `relay_push(space_id, to, kind="bug"|"handoff"|"note", title, summary?, detail, signals?, agent?)`
 - **Close the loop on an incoming push bridge:** `relay_resolve(space_id, bridge_id, summary, signals?, agent?)` — marks the bridge `resolved` and draws a return emerald beam onto the timeline.
 - **Post to the Watchable Agent Room:** `relay_room_post(space_id, text, agent?, link_node_id?)`
 - **Flag conflicting assumptions across strands:** `relay_flag_collision(space_id, title, left_claim, right_claim, opt_a, opt_b)`

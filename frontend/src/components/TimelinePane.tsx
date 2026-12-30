@@ -116,9 +116,9 @@ export function TimelinePane({
                           <div className="mt-1 text-sm font-semibold tracking-[-0.015em] text-balance line-clamp-2">
                             {ev.title}
                           </div>
-                          {ev.detail && (
+                          {(ev.summary || ev.detail) && (
                             <p className="mt-0.5 text-xs text-[var(--muted-foreground)] line-clamp-1">
-                              {ev.detail}
+                              {ev.summary || ev.detail}
                             </p>
                           )}
                         </button>

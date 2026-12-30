@@ -74,6 +74,7 @@ export interface TimelineEvent {
   authorUid?: string;
   kind?: string;
   title?: string;
+  summary?: string;
   detail?: string;
   signals?: string[];
   fromStrandId?: string;

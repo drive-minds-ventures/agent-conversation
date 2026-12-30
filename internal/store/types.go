@@ -122,6 +122,7 @@ type EventDoc struct {
 	AuthorUID    string    `firestore:"authorUid,omitempty" json:"authorUid,omitempty"`
 	Kind         string    `firestore:"kind,omitempty" json:"kind,omitempty"`
 	Title        string    `firestore:"title,omitempty" json:"title,omitempty"`
+	Summary      string    `firestore:"summary,omitempty" json:"summary,omitempty"`
 	Detail       string    `firestore:"detail,omitempty" json:"detail,omitempty"`
 	Signals      []string  `firestore:"signals,omitempty" json:"signals,omitempty"`
 	FromStrandID string    `firestore:"fromStrandId,omitempty" json:"fromStrandId,omitempty"`

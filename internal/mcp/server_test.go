@@ -101,7 +101,7 @@ func TestMCPInitializeReturnsInstructions(t *testing.T) {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 	out := rec.Body.String()
-	for _, want := range []string{"caller_cadence", "atomic", "last_checkpoint_at", "Manual", "Paused"} {
+	for _, want := range []string{"caller_cadence", "atomic", "last_checkpoint_at", "Manual", "Paused", "summary"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected %q in initialize instructions response: %s", want, out)
 		}

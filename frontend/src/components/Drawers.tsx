@@ -90,6 +90,11 @@ export function NodeDetailContent({
         </button>
       </div>
       <div className="p-5 space-y-4 text-xs">
+        {node.summary && (
+          <p className="text-[var(--foreground)] leading-relaxed font-medium">
+            {node.summary}
+          </p>
+        )}
         {node.detail && (
           <p className="text-[var(--muted-foreground)] leading-relaxed whitespace-pre-wrap">
             {node.detail}

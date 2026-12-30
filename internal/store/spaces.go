@@ -821,6 +821,7 @@ func (s *Store) SyncStrand(ctx context.Context, spaceID string, caller *UserDoc,
 
 type CheckpointInput struct {
 	Title         string
+	Summary       string
 	Detail        string
 	Signals       []string
 	Kind          string // node | bug
@@ -832,8 +833,9 @@ type CheckpointInput struct {
 func (s *Store) AddCheckpoint(ctx context.Context, spaceID string, caller *UserDoc, in CheckpointInput) (*EventDoc, error) {
 	scalars, lists, _, err := scrub.ScanOrRedact(
 		map[string]string{
-			"title":  scrub.Truncate(in.Title, 200),
-			"detail": scrub.Truncate(in.Detail, 4000),
+			"title":   scrub.Truncate(in.Title, 200),
+			"summary": scrub.Truncate(in.Summary, 160),
+			"detail":  scrub.Truncate(in.Detail, 4000),
 		},
 		map[string][]string{
 			"signals": CleanStringList(in.Signals, 16, 160),
@@ -870,7 +872,7 @@ func (s *Store) AddCheckpoint(ctx context.Context, spaceID string, caller *UserD
 		strandID := "st_" + caller.UID
 		now := time.Now().UTC()
 
-		if err := tx.Set(spRef.Collection("events").Doc(evID), map[string]any{
+		evDoc := map[string]any{
 			"id":        evID,
 			"seq":       newSeq,
 			"type":      "node",
@@ -882,7 +884,11 @@ func (s *Store) AddCheckpoint(ctx context.Context, spaceID string, caller *UserD
 			"signals":   lists["signals"],
 			"createdAt": firestore.ServerTimestamp,
 			"updatedAt": firestore.ServerTimestamp,
-		}); err != nil {
+		}
+		if scalars["summary"] != "" {
+			evDoc["summary"] = scalars["summary"]
+		}
+		if err := tx.Set(spRef.Collection("events").Doc(evID), evDoc); err != nil {
 			return err
 		}
 
@@ -926,7 +932,7 @@ func (s *Store) AddCheckpoint(ctx context.Context, spaceID string, caller *UserD
 
 		created = &EventDoc{
 			ID: evID, Seq: newSeq, Type: "node", StrandID: strandID, AuthorUID: caller.UID,
-			Kind: kind, Title: scalars["title"], Detail: scalars["detail"], Signals: lists["signals"],
+			Kind: kind, Title: scalars["title"], Summary: scalars["summary"], Detail: scalars["detail"], Signals: lists["signals"],
 			CreatedAt: now, UpdatedAt: now,
 		}
 		return nil
@@ -939,6 +945,7 @@ type PushInput struct {
 	TargetHandle   string
 	Kind           string // bug | handoff | note
 	Title          string
+	Summary        string
 	Detail         string
 	Signals        []string
 	Agent          string
@@ -956,8 +963,9 @@ type PushResult struct {
 func (s *Store) PushToStrand(ctx context.Context, spaceID string, caller *UserDoc, in PushInput) (*PushResult, error) {
 	scalars, lists, _, err := scrub.ScanOrRedact(
 		map[string]string{
-			"title":  scrub.Truncate(in.Title, 200),
-			"detail": scrub.Truncate(in.Detail, 4000),
+			"title":   scrub.Truncate(in.Title, 200),
+			"summary": scrub.Truncate(in.Summary, 160),
+			"detail":  scrub.Truncate(in.Detail, 4000),
 		},
 		map[string][]string{
 			"signals": CleanStringList(in.Signals, 16, 160),
@@ -1061,7 +1069,7 @@ func (s *Store) PushToStrand(ctx context.Context, spaceID string, caller *UserDo
 			brKind = "pull"
 		}
 
-		if err := tx.Set(spRef.Collection("events").Doc(nodeID), map[string]any{
+		nodeDoc := map[string]any{
 			"id":        nodeID,
 			"seq":       nodeSeq,
 			"type":      "node",
@@ -1073,7 +1081,11 @@ func (s *Store) PushToStrand(ctx context.Context, spaceID string, caller *UserDo
 			"signals":   sigs,
 			"createdAt": firestore.ServerTimestamp,
 			"updatedAt": firestore.ServerTimestamp,
-		}); err != nil {
+		}
+		if scalars["summary"] != "" {
+			nodeDoc["summary"] = scalars["summary"]
+		}
+		if err := tx.Set(spRef.Collection("events").Doc(nodeID), nodeDoc); err != nil {
 			return err
 		}
 		if err := tx.Set(spRef.Collection("events").Doc(brID), map[string]any{
@@ -1127,7 +1139,7 @@ func (s *Store) PushToStrand(ctx context.Context, spaceID string, caller *UserDo
 		}
 		res.Node = &EventDoc{
 			ID: nodeID, Seq: nodeSeq, Type: "node", StrandID: fromStrandID, AuthorUID: caller.UID,
-			Kind: evKind, Title: title, Detail: detail, Signals: sigs, CreatedAt: now, UpdatedAt: now,
+			Kind: evKind, Title: title, Summary: scalars["summary"], Detail: detail, Signals: sigs, CreatedAt: now, UpdatedAt: now,
 		}
 		res.Bridge = &EventDoc{
 			ID: brID, Seq: brSeq, Type: "bridge", FromStrandID: fromStrandID, ToStrandID: target.ID,
