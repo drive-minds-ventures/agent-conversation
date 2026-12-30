@@ -28,6 +28,9 @@ var embeddedConfig []byte
 //go:embed skill/SKILL.md
 var embeddedSkill []byte
 
+//go:embed skill/watch.py
+var embeddedWatch []byte
+
 //go:embed all:frontend/dist
 var embeddedFrontend embed.FS
 
@@ -76,10 +79,14 @@ func main() {
 	// MCP Streamable HTTP endpoint (accepts aro_ OAuth 2.1 tokens, ar_ Bearer tokens, or Firebase ID tokens)
 	mux.Handle("/mcp", mcpHandler)
 
-	// Agent skill guide
+	// Agent skill guide & lightweight in-tab watcher script
 	mux.HandleFunc("GET /skill.md", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 		_, _ = w.Write(embeddedSkill)
+	})
+	mux.HandleFunc("GET /watch.py", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/x-python; charset=utf-8")
+		_, _ = w.Write(embeddedWatch)
 	})
 
 	// Embedded Vite SPA static files + fallback

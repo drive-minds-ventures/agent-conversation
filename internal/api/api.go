@@ -51,6 +51,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 
 	// V3 Spaces, Strands, Events, Room & Invites
 	mux.HandleFunc("POST /api/spaces", s.handleSpaceCreate)
+	mux.HandleFunc("GET /api/spaces/{id}/cursor", s.handleSpaceCursor)
 	mux.HandleFunc("POST /api/spaces/{id}/read", s.handleSpaceRead)
 	mux.HandleFunc("POST /api/spaces/{id}/invite", s.handleSpaceInvite)
 	mux.HandleFunc("POST /api/join/{code}", s.handleJoinCode)

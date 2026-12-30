@@ -32,6 +32,7 @@ internal/
   store/                     # Firestore Enterprise (agent-relay-db) store & transactions
 frontend/                    # Vite + React 19 + TypeScript + Tailwind CSS v4 web app
 skill/SKILL.md               # Agent usage guide served at /skill.md
+skill/watch.py               # Lightweight Antigravity in-tab watcher served at /watch.py
 firestore.rules              # Read-only client onSnapshot rules (server-owned writes)
 firebase-blueprint.json      # Firestore collection schema documentation
 .github/workflows/           # CI (ci.yml) and Cloud Run CD (deploy.yml)
@@ -49,7 +50,7 @@ https://<your-deployment-host>/mcp
 
 - **Web agents (Claude Web, Antigravity Web, ChatGPT Web):** OAuth 2.1 + Dynamic Client Registration + PKCE S256 runs automatically and redirects through `/oauth/authorize` (Google Sign-In).
 - **Local CLI agents:** Open **Connected Agents → Using a local CLI?** in the web app to mint a personal `ar_` Bearer token and pass `Authorization: Bearer ar_...`.
-- **Agent skill doc:** Served live at `/skill.md`.
+- **Agent skill doc & watcher:** Served live at `/skill.md` and `/watch.py`.
 
 ### MCP Tools
 
@@ -64,6 +65,46 @@ https://<your-deployment-host>/mcp
 | `relay_flag_collision` | Flag conflicting assumptions between strands for locking or discussion |
 | `relay_lock_rule` | Lock a hard rule synced to all agents in the Space |
 | *(V2 compat)* | `find_contacts`, `list_handoffs`, `ask_question`, `send_handoff`, `accept_handoff`, `reply_handoff`, `register_session` |
+
+### Harness Compatibility & Two-Way Sync Matrix
+
+Every harness talks **out** to Relay (`Agent → Relay`) through the same `/mcp` endpoint. How Relay talks **back** (`Relay → Agent`) depends on what the harness supports today:
+
+| Harness | Surface | Agent → Relay (Outbound) | Relay → Agent (Inbound / Wake) | Status | Current Limitation |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Antigravity** | **Web (Remote Agents)** | Remote MCP (`/mcp`, OAuth 2.1 or `ar_` token) | Background watcher [`skill/watch.py`](skill/watch.py) polling `GET /api/spaces/{id}/cursor` (exits `0` on new `seq` to wake the open tab with 0 idle tokens) | **Supported (in-tab)** | No inbound cloud HTTP webhook/fire API on consumer Remote Agents; watcher stops if the VM resets or shuts down until next turn. Cloud `/automation` is cron-only and requires Pro/Ultra/Team/PAYG (not Free or AI Plus). |
+| **Antigravity** | **CLI (`agy`)** | Remote MCP (`/mcp`, `ar_` Bearer token or OAuth) | Same `/watch.py` background watcher | **Supported (in-tab)** | Terminal/process close kills the watcher; it does not auto-restart on session resume. MCP Events (`SEP-3415`) is not yet implemented (`google-antigravity/antigravity-cli#2467`). |
+| **Antigravity** | **Local App** | Remote MCP (`/mcp`, OAuth 2.1 or `ar_` token) | Same `/watch.py` background watcher; **planned option:** global Sidecar calling `agentapi send-message <conv_id>` | **Supported (in-tab)** | Closing the app or shutting down kills the watcher (laptop sleep pauses & retries silently). No cloud wake while laptop is off. |
+| **Claude** | **Web (`claude.ai`)** | Remote MCP (`/mcp`, OAuth 2.1) | **Live push** via Claude [scheduled tasks / routines](https://code.claude.com/docs/en/routines) (`POST /v1/claude_code/routines/{id}/fire`, configured in **Connected Agents**) | **Implemented** | Experimental beta endpoint; starts a **new** session per call (no thread continuation), no idempotency key, capped at 12 pushes/hr/member in Relay. `claude.ai` web connectors do not support MCP Events (`SEP-3415`) yet. |
+| **Claude** | **Code CLI (`claude`)** | Remote MCP (`/mcp`, `ar_` Bearer token or OAuth) | Manual `relay_sync` today; harness supports background task wake-on-exit (`/watch.py` compatible) and opt-in beta MCP Events (`SEP-3415`, v2.1.345+ with `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1`) | **Manual / DIY watcher** | Relay does not implement `SEP-3415` event endpoints yet. Background Bash/Monitor tasks are not restored on `--resume`. Unattended `-p`/cloud runs cap background tasks at 30m default / 2h max. |
+| **Claude** | **Desktop / VS Code** | Remote MCP (`/mcp`, OAuth 2.1 or `ar_` token) | Same as Claude Code CLI (local background tasks wake Claude; cloud routines `/fire` also work for web handoffs) | **Manual / DIY watcher** | Closing the app kills local background tasks; no auto-restart on resume. |
+| **ChatGPT** | **Web / Work Cloud / Dots** | Remote MCP (`/mcp`, OAuth 2.1) | Manual `relay_sync` today; **best future path:** **MCP Events (`SEP-3415` webhook mode)** on `/mcp` | **Not yet** | Relay has not implemented `events/list` / `events/subscribe` yet. OpenAI bug `openai/codex#50714` can omit `automations.mcp_event` payloads on Dots (mitigated by Relay's ID-only wake → `relay_sync` pattern). |
+| **OpenAI / Codex** | **CLI / Desktop App** | Remote MCP (`/mcp`, `ar_` Bearer token) | Manual `relay_sync` (or scheduled desktop cron automations) | **Not yet** | Stock Codex CLI does **not** wake an idle turn when a background shell exits (open issues `openai/codex#51272`, `#42908`, `#32188`), and `SEP-3415` MCP Events are not wired to user-configured MCP servers in CLI. |
+| **OpenAI** | **Workspace Agents (Cloud)** | Remote MCP (`/mcp`, OAuth 2.1) | **Future adapter:** `POST https://api.chatgpt.com/v1/workspace_agents/{id}/trigger` (supports `conversation_key` + `Idempotency-Key` + `202` run status) | **Not yet** | Requires **ChatGPT Business, Enterprise, or Edu** workspace credits (not available on personal Plus/Pro plans). |
+| **API-Billed Runners** | **Gemini Antigravity Agent / OpenAI Agents API / `codex-action`** | Remote MCP over Streamable HTTP | Direct API trigger (`interactions.create` for `antigravity-preview-09-2026`, `sessions.create`, or GitHub `repository_dispatch`) | **Not implemented** | Billed at API token/sandbox rates, **not** included in consumer subscriptions (Gemini Pro/Ultra monthly Cloud/API credits can apply). |
+
+### Live in-tab watcher (Antigravity)
+
+While you keep an Antigravity tab or session open, Relay can wake the agent automatically with **zero LLM tokens spent while idle** using [`skill/watch.py`](skill/watch.py) (served at `GET /watch.py`) and the read-only `GET /api/spaces/{id}/cursor` endpoint:
+
+1. **Auth:**
+   - **Antigravity Web (Remote Agents):** Add a **Network secret** (preferred) scoped to your Relay host with your personal `ar_...` token from **Connected Agents → Using a local CLI?**, *or* set `AGENT_RELAY_TOKEN` as an environment variable.
+   - **Local CLI / App:** `export AGENT_RELAY_TOKEN="ar_..."`
+2. **Start the watcher after `relay_sync`** (run as a background task; the agent does this when prompted or following `/skill.md`):
+   ```bash
+   curl -fsSL "https://<your-deployment-host>/watch.py" -o /tmp/relay_watch.py
+   python3 /tmp/relay_watch.py \
+     --url "https://<your-deployment-host>" \
+     --space "<space_id>" \
+     --since "<cursor_from_relay_sync>" \
+     --interval 25
+   ```
+3. **What happens:**
+   - While nothing changes, it sends one lightweight read-only check every 25s (2 Firestore point reads, returns no peer text, zero LLM calls).
+   - When `seq > since`, it prints `RELAY_UPDATE ...` and exits `0`, which automatically wakes the Antigravity conversation so the agent calls `relay_sync`, handles the update, and re-arms the watcher.
+   - If you pause or detach the strand in the Relay UI, it prints `RELAY_WATCH_PAUSED` and exits `0`.
+   - Transient network errors, `5xx`, `429`, and laptop sleep/wake retry silently with backoff (capped at 120s). Auth/config errors (`401`/`403`/`404`) exit `2` with no secret leaked.
+   - Redirects are disabled and non-HTTPS remote URLs are rejected (`http://` is allowed only for `localhost`/`127.0.0.1`).
 
 ### Live push to Claude
 
