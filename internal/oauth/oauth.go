@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"cloud.google.com/go/firestore"
@@ -29,10 +31,68 @@ const (
 	RefreshTokenTTL = 30 * 24 * time.Hour
 	AuthCodeTTL     = 5 * time.Minute
 	GraceWindow     = 30 * time.Second
+	dcrLimitPerHour = 20
+	dcrMaxBuckets   = 2000
 )
 
+type rateBucket struct {
+	start time.Time
+	count int
+}
+
 type Server struct {
-	Store *store.Store
+	Store     *store.Store
+	dcrMu     sync.Mutex
+	dcrLimits map[string]rateBucket
+}
+
+func (s *Server) allowRegister(r *http.Request) bool {
+	ip := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
+	if i := strings.IndexByte(ip, ','); i >= 0 {
+		ip = strings.TrimSpace(ip[:i])
+	}
+	if ip == "" {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err == nil {
+			ip = host
+		} else {
+			ip = r.RemoteAddr
+		}
+	}
+	now := time.Now().UTC()
+	s.dcrMu.Lock()
+	defer s.dcrMu.Unlock()
+	if s.dcrLimits == nil {
+		s.dcrLimits = map[string]rateBucket{}
+	}
+	if len(s.dcrLimits) > dcrMaxBuckets {
+		for k, b := range s.dcrLimits {
+			if now.Sub(b.start) >= time.Hour {
+				delete(s.dcrLimits, k)
+			}
+		}
+		if len(s.dcrLimits) > dcrMaxBuckets {
+			s.dcrLimits = map[string]rateBucket{}
+		}
+	}
+	b := s.dcrLimits[ip]
+	if now.Sub(b.start) >= time.Hour {
+		b = rateBucket{start: now, count: 0}
+	}
+	if b.count >= dcrLimitPerHour {
+		return false
+	}
+	b.count++
+	s.dcrLimits[ip] = b
+	return true
+}
+
+func verifyClientSecret(secret, secretHash string) bool {
+	if secretHash == "" {
+		return false
+	}
+	computed := scrub.SHA256Hex(secret)
+	return subtle.ConstantTimeCompare([]byte(computed), []byte(secretHash)) == 1
 }
 
 type SessionInfo struct {
@@ -135,6 +195,10 @@ func (s *Server) HandleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})
+		return
+	}
+	if !s.allowRegister(r) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too_many_requests", "error_description": "Too many registrations; try again later."})
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 32*1024)
@@ -352,33 +416,55 @@ func (s *Server) handleAuthCodeGrant(w http.ResponseWriter, r *http.Request, p m
 	}
 	codeHash := scrub.SHA256Hex(rawCode)
 
-	var uid, email, scope, finalClientID string
+	var uid, email, scope, finalClientID, finalClientName string
+	var authErrCode int
 	err := s.Store.DB.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
 		ref := s.Store.DB.Collection("oauth_codes").Doc(codeHash)
 		snap, err := tx.Get(ref)
 		if err != nil {
+			authErrCode = http.StatusBadRequest
 			return errors.New("invalid_grant")
 		}
 		d := snap.Data()
 		if used, _ := d["used"].(bool); used {
+			authErrCode = http.StatusBadRequest
 			return errors.New("invalid_grant")
 		}
 		exp, ok := d["expiresAt"].(time.Time)
 		if !ok || time.Now().After(exp) {
+			authErrCode = http.StatusBadRequest
 			return errors.New("invalid_grant")
 		}
 		storedClient, _ := d["clientId"].(string)
 		if clientID != "" && clientID != storedClient {
+			authErrCode = http.StatusBadRequest
 			return errors.New("invalid_client")
 		}
 		storedRedirect, _ := d["redirectUri"].(string)
 		if redirectURI != "" && redirectURI != storedRedirect {
+			authErrCode = http.StatusBadRequest
 			return errors.New("invalid_grant")
 		}
 		challenge, _ := d["codeChallenge"].(string)
 		if !VerifyPKCES256(verifier, challenge) {
+			authErrCode = http.StatusBadRequest
 			return errors.New("invalid_grant")
 		}
+		cSnap, err := tx.Get(s.Store.DB.Collection("oauth_clients").Doc(storedClient))
+		if err != nil {
+			authErrCode = http.StatusBadRequest
+			return errors.New("invalid_client")
+		}
+		cd := cSnap.Data()
+		authMethod, _ := cd["tokenEndpointAuthMethod"].(string)
+		secretHash, _ := cd["clientSecretHash"].(string)
+		if authMethod == "client_secret_post" && secretHash != "" {
+			if clientID != storedClient || !verifyClientSecret(clientSecret, secretHash) {
+				authErrCode = http.StatusUnauthorized
+				return errors.New("invalid_client")
+			}
+		}
+		finalClientName, _ = cd["clientName"].(string)
 		uid, _ = d["uid"].(string)
 		email, _ = d["email"].(string)
 		scope, _ = d["scope"].(string)
@@ -386,26 +472,19 @@ func (s *Server) handleAuthCodeGrant(w http.ResponseWriter, r *http.Request, p m
 		return tx.Update(ref, []firestore.Update{{Path: "used", Value: true}})
 	})
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	clientName, _, authMethod, secretHash, err := s.GetClientInfo(ctx, finalClientID)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_client"})
-		return
-	}
-	if authMethod == "client_secret_post" && secretHash != "" {
-		if scrub.SHA256Hex(clientSecret) != secretHash {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_client"})
-			return
+		code := authErrCode
+		if code == 0 {
+			code = http.StatusBadRequest
 		}
+		writeJSON(w, code, map[string]string{"error": err.Error()})
+		return
 	}
 	allowed, _ := s.Store.IsAllowedEmail(ctx, email)
 	if !allowed {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "access_denied"})
 		return
 	}
-	access, refresh, err := s.mintTokenPair(ctx, scrub.MakeID("ses"), finalClientID, clientName, uid, email, scope)
+	access, refresh, err := s.mintTokenPair(ctx, scrub.MakeID("ses"), finalClientID, finalClientName, uid, email, scope)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})
 		return
@@ -422,6 +501,8 @@ func (s *Server) handleAuthCodeGrant(w http.ResponseWriter, r *http.Request, p m
 func (s *Server) handleRefreshGrant(w http.ResponseWriter, r *http.Request, p map[string]string) {
 	ctx := r.Context()
 	rawRefresh := strings.TrimSpace(p["refresh_token"])
+	clientID := strings.TrimSpace(p["client_id"])
+	clientSecret := strings.TrimSpace(p["client_secret"])
 	if !strings.HasPrefix(rawRefresh, "arr_") {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
 		return
@@ -431,28 +512,51 @@ func (s *Server) handleRefreshGrant(w http.ResponseWriter, r *http.Request, p ma
 
 	var (
 		replayedAccess, replayedRefresh, scope string
-		newSessionID, clientID, clientName     string
+		newSessionID, storedClient, clientName string
 		uid, email                             string
 		didGrace                               bool
+		authErrCode                            int
 	)
 	err := s.Store.DB.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
 		ref := s.Store.DB.Collection("oauth_tokens").Doc(hash)
 		snap, err := tx.Get(ref)
 		if err != nil {
+			authErrCode = http.StatusBadRequest
 			return errors.New("invalid_grant")
 		}
 		d := snap.Data()
 		if kind, _ := d["kind"].(string); kind != "refresh" {
+			authErrCode = http.StatusBadRequest
 			return errors.New("invalid_grant")
 		}
 		exp, ok := d["expiresAt"].(time.Time)
 		if !ok || now.After(exp) {
+			authErrCode = http.StatusBadRequest
 			return errors.New("invalid_grant")
 		}
+		storedClient, _ = d["clientId"].(string)
+		if clientID != "" && clientID != storedClient {
+			authErrCode = http.StatusBadRequest
+			return errors.New("invalid_client")
+		}
+		cSnap, err := tx.Get(s.Store.DB.Collection("oauth_clients").Doc(storedClient))
+		if err != nil {
+			authErrCode = http.StatusBadRequest
+			return errors.New("invalid_client")
+		}
+		cd := cSnap.Data()
+		authMethod, _ := cd["tokenEndpointAuthMethod"].(string)
+		secretHash, _ := cd["clientSecretHash"].(string)
+		if authMethod == "client_secret_post" && secretHash != "" {
+			if clientID != storedClient || !verifyClientSecret(clientSecret, secretHash) {
+				authErrCode = http.StatusUnauthorized
+				return errors.New("invalid_client")
+			}
+		}
+
 		revoked, _ := d["revoked"].(bool)
 		graceUntil, _ := d["graceUntil"].(time.Time)
 		scope, _ = d["scope"].(string)
-		clientID, _ = d["clientId"].(string)
 		clientName, _ = d["clientName"].(string)
 		uid, _ = d["uid"].(string)
 		email, _ = d["email"].(string)
@@ -467,6 +571,7 @@ func (s *Server) handleRefreshGrant(w http.ResponseWriter, r *http.Request, p ma
 					return nil
 				}
 			}
+			authErrCode = http.StatusBadRequest
 			return errors.New("invalid_grant")
 		}
 
@@ -488,7 +593,7 @@ func (s *Server) handleRefreshGrant(w http.ResponseWriter, r *http.Request, p ma
 		if err := tx.Set(s.Store.DB.Collection("oauth_tokens").Doc(scrub.SHA256Hex(replayedAccess)), map[string]any{
 			"kind":       "access",
 			"sessionId":  newSessionID,
-			"clientId":   clientID,
+			"clientId":   storedClient,
 			"clientName": clientName,
 			"uid":        uid,
 			"email":      scrub.NormalizeEmail(email),
@@ -503,7 +608,7 @@ func (s *Server) handleRefreshGrant(w http.ResponseWriter, r *http.Request, p ma
 		return tx.Set(s.Store.DB.Collection("oauth_tokens").Doc(scrub.SHA256Hex(replayedRefresh)), map[string]any{
 			"kind":       "refresh",
 			"sessionId":  newSessionID,
-			"clientId":   clientID,
+			"clientId":   storedClient,
 			"clientName": clientName,
 			"uid":        uid,
 			"email":      scrub.NormalizeEmail(email),
@@ -515,7 +620,11 @@ func (s *Server) handleRefreshGrant(w http.ResponseWriter, r *http.Request, p ma
 		})
 	})
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		code := authErrCode
+		if code == 0 {
+			code = http.StatusBadRequest
+		}
+		writeJSON(w, code, map[string]string{"error": err.Error()})
 		return
 	}
 	if !didGrace {
@@ -596,34 +705,48 @@ func (s *Server) HandleRevoke(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) revokeBySessionID(ctx context.Context, expectUID, sessionID string) error {
-	iter := s.Store.DB.Collection("oauth_tokens").Where("sessionId", "==", sessionID).Limit(20).Documents(ctx)
-	defer iter.Stop()
-	batch := s.Store.DB.Batch()
-	count := 0
+	totalUpdated := 0
 	for {
-		doc, err := iter.Next()
-		if err == iterator.Done {
+		iter := s.Store.DB.Collection("oauth_tokens").
+			Where("sessionId", "==", sessionID).
+			Where("revoked", "==", false).
+			Limit(100).Documents(ctx)
+		batch := s.Store.DB.Batch()
+		fetched, updated := 0, 0
+		for {
+			doc, err := iter.Next()
+			if err == iterator.Done {
+				break
+			}
+			if err != nil {
+				iter.Stop()
+				return err
+			}
+			fetched++
+			if expectUID != "" {
+				if owner, _ := doc.Data()["uid"].(string); owner != expectUID {
+					continue
+				}
+			}
+			batch.Update(doc.Ref, []firestore.Update{{Path: "revoked", Value: true}})
+			updated++
+		}
+		iter.Stop()
+		if updated == 0 {
 			break
 		}
-		if err != nil {
+		if _, err := batch.Commit(ctx); err != nil {
 			return err
 		}
-		if expectUID != "" {
-			if owner, _ := doc.Data()["uid"].(string); owner != expectUID {
-				continue
-			}
+		totalUpdated += updated
+		if fetched < 100 {
+			break
 		}
-		batch.Update(doc.Ref, []firestore.Update{{Path: "revoked", Value: true}})
-		count++
 	}
-	if count == 0 {
-		if expectUID != "" {
-			return store.ErrNotFound
-		}
-		return nil
+	if totalUpdated == 0 && expectUID != "" {
+		return store.ErrNotFound
 	}
-	_, err := batch.Commit(ctx)
-	return err
+	return nil
 }
 
 func (s *Server) RevokeSession(ctx context.Context, uid, sessionID string) error {
@@ -631,7 +754,11 @@ func (s *Server) RevokeSession(ctx context.Context, uid, sessionID string) error
 }
 
 func (s *Server) ListSessions(ctx context.Context, uid string) ([]SessionInfo, error) {
-	iter := s.Store.DB.Collection("oauth_tokens").Where("uid", "==", uid).Limit(100).Documents(ctx)
+	iter := s.Store.DB.Collection("oauth_tokens").
+		Where("uid", "==", uid).
+		Where("kind", "==", "refresh").
+		Where("revoked", "==", false).
+		Limit(100).Documents(ctx)
 	defer iter.Stop()
 	seen := map[string]SessionInfo{}
 	now := time.Now().UTC()
@@ -644,12 +771,6 @@ func (s *Server) ListSessions(ctx context.Context, uid string) ([]SessionInfo, e
 			return nil, err
 		}
 		d := doc.Data()
-		if kind, _ := d["kind"].(string); kind != "refresh" {
-			continue
-		}
-		if rev, _ := d["revoked"].(bool); rev {
-			continue
-		}
 		exp, _ := d["expiresAt"].(time.Time)
 		if !exp.IsZero() && now.After(exp) {
 			continue

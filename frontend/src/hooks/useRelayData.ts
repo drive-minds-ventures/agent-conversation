@@ -34,31 +34,47 @@ export function useGlobalRelayData(uid: string | null) {
       where("memberUids", "array-contains", uid),
       limit(100)
     );
-    const unsubSpaces = onSnapshot(qSpaces, (snap) => {
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as SpaceDoc));
-      list.sort((a, b) => {
-        const am = (a.updatedAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
-        const bm = (b.updatedAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
-        return bm - am;
-      });
-      setSpaces(list);
-    });
+    const onSnapErr = (scope: string) => (err: Error) => {
+      console.error(`Firestore listener error (${scope}):`, err);
+    };
+
+    const unsubSpaces = onSnapshot(
+      qSpaces,
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as SpaceDoc));
+        list.sort((a, b) => {
+          const am = (a.updatedAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
+          const bm = (b.updatedAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
+          return bm - am;
+        });
+        setSpaces(list);
+      },
+      onSnapErr("spaces")
+    );
 
     const qInvites = query(
       collection(db, "invites"),
       where("toUid", "==", uid),
       limit(50)
     );
-    const unsubInvites = onSnapshot(qInvites, (snap) => {
-      const list = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() } as InviteDoc))
-        .filter((inv) => inv.status === "pending");
-      setInvites(list);
-    });
+    const unsubInvites = onSnapshot(
+      qInvites,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() } as InviteDoc))
+          .filter((inv) => inv.status === "pending");
+        setInvites(list);
+      },
+      onSnapErr("invites")
+    );
 
-    const unsubUsers = onSnapshot(query(collection(db, "users"), limit(200)), (snap) => {
-      setUsers(snap.docs.map((d) => ({ uid: d.id, ...d.data() } as UserProfile)));
-    });
+    const unsubUsers = onSnapshot(
+      query(collection(db, "users"), limit(200)),
+      (snap) => {
+        setUsers(snap.docs.map((d) => ({ uid: d.id, ...d.data() } as UserProfile)));
+      },
+      onSnapErr("users")
+    );
 
     return () => {
       unsubSpaces();
@@ -89,13 +105,18 @@ export function useSpaceLive(spaceId: string | null, enabled: boolean) {
     seenBridges.current = new Set();
     setNewBridgeIds(new Set());
 
+    const onSnapErr = (scope: string) => (err: Error) => {
+      console.error(`Firestore listener error (${scope}):`, err);
+    };
+
     const unsubStrands = onSnapshot(
       collection(db, "spaces", spaceId, "strands"),
       (snap) => {
         const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as StrandDoc));
         list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.handle.localeCompare(b.handle));
         setStrands(list);
-      }
+      },
+      onSnapErr("strands")
     );
 
     const unsubEvents = onSnapshot(
@@ -117,18 +138,22 @@ export function useSpaceLive(spaceId: string | null, enabled: boolean) {
           setNewBridgeIds((prev) => new Set([...prev, ...fresh]));
         }
         setEvents(list);
-      }
+      },
+      onSnapErr("events")
     );
 
     const unsubMsgs = onSnapshot(
       query(
         collection(db, "spaces", spaceId, "messages"),
-        orderBy("createdAt", "asc"),
+        orderBy("createdAt", "desc"),
         limit(200)
       ),
       (snap) => {
-        setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() } as RoomMessage)));
-      }
+        setMessages(
+          snap.docs.map((d) => ({ id: d.id, ...d.data() } as RoomMessage)).reverse()
+        );
+      },
+      onSnapErr("messages")
     );
 
     return () => {

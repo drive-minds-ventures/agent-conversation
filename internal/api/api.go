@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"io"
+	"log"
 	"net/http"
 	"strings"
 
@@ -91,6 +93,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrConflict):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	default:
+		log.Printf("api internal error: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 	}
 }
@@ -282,7 +285,10 @@ func (s *Server) handleTokensCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Label string `json:"label"`
 	}
-	_ = decodeJSON(w, r, &req)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+		return
+	}
 	id, raw, prefix, err := s.Store.CreateToken(r.Context(), m.UID, m.Email, req.Label)
 	if err != nil {
 		writeErr(w, err)

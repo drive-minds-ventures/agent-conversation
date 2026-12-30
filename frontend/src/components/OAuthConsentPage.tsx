@@ -19,6 +19,7 @@ export function OAuthConsentPage({ signedIn, profile }: Props) {
   const state = params.get("state") || "";
 
   const [clientName, setClientName] = useState("Web Agent Connector");
+  const [allowedRedirects, setAllowedRedirects] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -28,6 +29,7 @@ export function OAuthConsentPage({ signedIn, profile }: Props) {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.clientName) setClientName(d.clientName);
+        if (Array.isArray(d?.redirectUris)) setAllowedRedirects(d.redirectUris);
       })
       .catch(() => {});
   }, [clientId]);
@@ -61,6 +63,13 @@ export function OAuthConsentPage({ signedIn, profile }: Props) {
   function handleDeny() {
     try {
       const u = new URL(redirectUri);
+      const isLocal = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+      const safeScheme = u.protocol === "https:" || (u.protocol === "http:" && isLocal);
+      const isRegistered = allowedRedirects?.includes(redirectUri) ?? false;
+      if (!safeScheme || !isRegistered) {
+        window.location.assign("/");
+        return;
+      }
       u.searchParams.set("error", "access_denied");
       if (state) u.searchParams.set("state", state);
       window.location.assign(u.toString());

@@ -45,3 +45,13 @@ func TestNormalizeHandleAndWrap(t *testing.T) {
 		t.Fatalf("sentinel was not neutralized properly:\n%s", wrapped)
 	}
 }
+
+func TestTruncatePreservesUTF8(t *testing.T) {
+	got := Truncate("Сайн байна уу — 👋", 6)
+	if got != "Сайн б" {
+		t.Fatalf("expected clean 6-rune truncation, got %q", got)
+	}
+	if Truncate("абв", 5) != "абв" {
+		t.Fatalf("expected short string unchanged")
+	}
+}

@@ -40,13 +40,13 @@ func Load(rawJSON []byte) (*Config, error) {
 	return &cfg, nil
 }
 
-// PublicBaseURL derives the external origin from proxy headers or Host, defaulting safely.
+// PublicBaseURL derives the external origin safely, rejecting untrusted forwarded hosts.
 func PublicBaseURL(r *http.Request) string {
-	if r == nil {
-		return DefaultBaseURL
-	}
 	if envBase := strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL")), "/"); envBase != "" {
 		return envBase
+	}
+	if r == nil {
+		return DefaultBaseURL
 	}
 	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
 	if host == "" {
@@ -58,12 +58,19 @@ func PublicBaseURL(r *http.Request) string {
 	if host == "" || strings.ContainsAny(host, " \t\r\n/\\@") {
 		return DefaultBaseURL
 	}
+	lowerHost := strings.ToLower(host)
+	isLocal := strings.HasPrefix(lowerHost, "localhost:") || lowerHost == "localhost" ||
+		strings.HasPrefix(lowerHost, "127.0.0.1:") || lowerHost == "127.0.0.1"
+	defaultHost := strings.TrimPrefix(strings.TrimPrefix(DefaultBaseURL, "https://"), "http://")
+	if !isLocal && lowerHost != strings.ToLower(defaultHost) {
+		return DefaultBaseURL
+	}
 	proto := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")))
 	if i := strings.IndexByte(proto, ','); i >= 0 {
 		proto = strings.TrimSpace(proto[:i])
 	}
 	if proto != "http" && proto != "https" {
-		if r.TLS != nil || (!strings.HasPrefix(host, "localhost") && !strings.HasPrefix(host, "127.0.0.1")) {
+		if r.TLS != nil || !isLocal {
 			proto = "https"
 		} else {
 			proto = "http"

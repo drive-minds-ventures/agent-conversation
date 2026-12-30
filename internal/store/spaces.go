@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -91,6 +92,7 @@ func (s *Store) ListUserSpaces(ctx context.Context, uid string) ([]SpaceDoc, err
 		}
 		var sp SpaceDoc
 		if err := doc.DataTo(&sp); err != nil {
+			log.Printf("store: decode spaces/%s: %v", doc.Ref.ID, err)
 			continue
 		}
 		sp.ID = doc.Ref.ID
@@ -158,6 +160,7 @@ func (s *Store) ListStrands(ctx context.Context, spaceID string) ([]StrandDoc, e
 		}
 		var st StrandDoc
 		if err := doc.DataTo(&st); err != nil {
+			log.Printf("store: decode spaces/%s/strands/%s: %v", spaceID, doc.Ref.ID, err)
 			continue
 		}
 		st.ID = doc.Ref.ID
@@ -726,9 +729,10 @@ func (s *Store) SyncStrand(ctx context.Context, spaceID string, caller *UserDoc,
 	// Also keep global user presence fresh
 	_ = s.RegisterSession(ctx, caller.UID, AgentDisplayName(agent), req.Focus)
 
-	// Fetch unseen events & auto-advance incoming queued bridges to pulled.
+	// Fetch newest 200 events (so active spaces >200 never stall), advance queued incoming bridges,
+	// capture the caller's latest checkpoint, and return unseen events in ascending seq order.
 	evCol := s.DB.Collection("spaces").Doc(sp.ID).Collection("events")
-	evIter := evCol.OrderBy("seq", firestore.Asc).Limit(200).Documents(ctx)
+	evIter := evCol.OrderBy("seq", firestore.Desc).Limit(200).Documents(ctx)
 	defer evIter.Stop()
 	var events []EventDoc
 	var pulled []string
@@ -745,10 +749,11 @@ func (s *Store) SyncStrand(ctx context.Context, spaceID string, caller *UserDoc,
 		}
 		var ev EventDoc
 		if err := doc.DataTo(&ev); err != nil {
+			log.Printf("store: decode spaces/%s/events/%s: %v", sp.ID, doc.Ref.ID, err)
 			continue
 		}
 		ev.ID = doc.Ref.ID
-		if ev.Type == "node" && ev.StrandID == strandID {
+		if lastCheckpointAt == nil && ev.Type == "node" && ev.StrandID == strandID {
 			t := ev.CreatedAt
 			lastCheckpointAt = &t
 			lastCheckpointTitle = ev.Title
@@ -765,6 +770,7 @@ func (s *Store) SyncStrand(ctx context.Context, spaceID string, caller *UserDoc,
 			events = append(events, ev)
 		}
 	}
+	sort.Slice(events, func(i, j int) bool { return events[i].Seq < events[j].Seq })
 	if len(pulled) > 0 {
 		if _, err := batch.Commit(ctx); err != nil {
 			return nil, err
@@ -784,6 +790,7 @@ func (s *Store) SyncStrand(ctx context.Context, spaceID string, caller *UserDoc,
 		}
 		var m MessageDoc
 		if err := doc.DataTo(&m); err != nil {
+			log.Printf("store: decode spaces/%s/messages/%s: %v", sp.ID, doc.Ref.ID, err)
 			continue
 		}
 		m.ID = doc.Ref.ID
@@ -867,9 +874,16 @@ func (s *Store) AddCheckpoint(ctx context.Context, spaceID string, caller *UserD
 		if !s.canWriteSpace(&sp, caller.UID) {
 			return ErrForbidden
 		}
+		strandID := "st_" + caller.UID
+		stRef := spRef.Collection("strands").Doc(strandID)
+		_, stErr := tx.Get(stRef)
+		strandMissing := stErr != nil && status.Code(stErr) == codes.NotFound
+		if stErr != nil && !strandMissing {
+			return stErr
+		}
+
 		newSeq := sp.Seq + 1
 		evID := scrub.MakeID("n")
-		strandID := "st_" + caller.UID
 		now := time.Now().UTC()
 
 		evDoc := map[string]any{
@@ -903,21 +917,34 @@ func (s *Store) AddCheckpoint(ctx context.Context, spaceID string, caller *UserD
 		if strings.TrimSpace(in.Focus) != "" {
 			focus = scrub.Truncate(in.Focus, 240)
 		}
-		if err := tx.Set(spRef.Collection("strands").Doc(strandID), map[string]any{
-			"id":          strandID,
-			"uid":         caller.UID,
-			"handle":      caller.Handle,
-			"person":      caller.DisplayName,
-			"agent":       agent,
-			"lastSeenAt":  firestore.ServerTimestamp,
-			"focus":       focus,
-			"threadLabel": "Active session",
-			"cadence":     CadenceAuto,
-			"detached":    false,
-			"cursorSeq":   newSeq,
-			"updatedAt":   firestore.ServerTimestamp,
-		}, firestore.MergeAll); err != nil {
-			return err
+		if strandMissing {
+			if err := tx.Set(stRef, map[string]any{
+				"id":          strandID,
+				"uid":         caller.UID,
+				"handle":      caller.Handle,
+				"person":      caller.DisplayName,
+				"agent":       agent,
+				"lastSeenAt":  firestore.ServerTimestamp,
+				"focus":       focus,
+				"threadLabel": "Active session",
+				"cadence":     CadenceAuto,
+				"detached":    false,
+				"cursorSeq":   newSeq,
+				"order":       0,
+				"updatedAt":   firestore.ServerTimestamp,
+			}); err != nil {
+				return err
+			}
+		} else {
+			if err := tx.Update(stRef, []firestore.Update{
+				{Path: "agent", Value: agent},
+				{Path: "lastSeenAt", Value: firestore.ServerTimestamp},
+				{Path: "focus", Value: focus},
+				{Path: "cursorSeq", Value: newSeq},
+				{Path: "updatedAt", Value: firestore.ServerTimestamp},
+			}); err != nil {
+				return err
+			}
 		}
 		normalizeSpace(&sp)
 		sp.LastReadSeq[caller.UID] = newSeq
@@ -1031,13 +1058,6 @@ func (s *Store) PushToStrand(ctx context.Context, spaceID string, caller *UserDo
 		sigs = []string{"target = @" + target.Handle}
 	}
 	bridgeLabel := "Pushed " + kind
-	if kind == "bug" {
-		bridgeLabel = "Pushed bug"
-	} else if kind == "handoff" {
-		bridgeLabel = "Pushed handoff"
-	} else {
-		bridgeLabel = "Pushed note"
-	}
 
 	var res PushResult
 	err = s.DB.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
@@ -1212,6 +1232,10 @@ func (s *Store) QueuePull(ctx context.Context, spaceID string, caller *UserDoc, 
 }
 
 func (s *Store) AdvanceBridge(ctx context.Context, spaceID string, caller *UserDoc, bridgeID, summary string) (*EventDoc, error) {
+	return s.advanceBridge(ctx, spaceID, caller, bridgeID, summary, nil, false)
+}
+
+func (s *Store) advanceBridge(ctx context.Context, spaceID string, caller *UserDoc, bridgeID, summary string, signals []string, resolveNow bool) (*EventDoc, error) {
 	var updated *EventDoc
 	err := s.DB.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
 		spRef := s.DB.Collection("spaces").Doc(spaceID)
@@ -1238,7 +1262,7 @@ func (s *Store) AdvanceBridge(ctx context.Context, spaceID string, caller *UserD
 		if br.Type != "bridge" {
 			return fmt.Errorf("%w: event is not a bridge", ErrBadInput)
 		}
-		if br.Receipt == ReceiptQueued {
+		if br.Receipt == ReceiptQueued && !resolveNow {
 			br.Receipt = ReceiptPulled
 			if err := tx.Update(brRef, []firestore.Update{
 				{Path: "receipt", Value: ReceiptPulled},
@@ -1246,7 +1270,7 @@ func (s *Store) AdvanceBridge(ctx context.Context, spaceID string, caller *UserD
 			}); err != nil {
 				return err
 			}
-		} else if br.Receipt == ReceiptPulled {
+		} else if br.Receipt == ReceiptPulled || (br.Receipt == ReceiptQueued && resolveNow) {
 			br.Receipt = ReceiptResolved
 			br.Kind = "resolved"
 			newSeq := sp.Seq + 1
@@ -1262,7 +1286,7 @@ func (s *Store) AdvanceBridge(ctx context.Context, spaceID string, caller *UserD
 			}); err != nil {
 				return err
 			}
-			if err := tx.Set(spRef.Collection("events").Doc(retID), map[string]any{
+			retDoc := map[string]any{
 				"id":           retID,
 				"seq":          newSeq,
 				"type":         "bridge",
@@ -1274,7 +1298,11 @@ func (s *Store) AdvanceBridge(ctx context.Context, spaceID string, caller *UserD
 				"sourceNodeId": br.SourceNodeID,
 				"createdAt":    firestore.ServerTimestamp,
 				"updatedAt":    firestore.ServerTimestamp,
-			}); err != nil {
+			}
+			if len(signals) > 0 {
+				retDoc["signals"] = signals
+			}
+			if err := tx.Set(spRef.Collection("events").Doc(retID), retDoc); err != nil {
 				return err
 			}
 			if strings.TrimSpace(summary) != "" && sp.RoomMode != RoomPause {
@@ -1308,7 +1336,7 @@ func (s *Store) AdvanceBridge(ctx context.Context, spaceID string, caller *UserD
 }
 
 func (s *Store) ResolveBridge(ctx context.Context, spaceID string, caller *UserDoc, bridgeID, summary string, signals []string, agent string, redact bool) (*EventDoc, error) {
-	scalars, _, _, err := scrub.ScanOrRedact(
+	scalars, lists, _, err := scrub.ScanOrRedact(
 		map[string]string{"summary": scrub.Truncate(summary, 4000)},
 		map[string][]string{"signals": CleanStringList(signals, 16, 160)},
 		redact,
@@ -1316,20 +1344,10 @@ func (s *Store) ResolveBridge(ctx context.Context, spaceID string, caller *UserD
 	if err != nil {
 		return nil, err
 	}
-	// If still queued, first move to pulled so AdvanceBridge completes cleanly to resolved.
-	brSnap, err := s.DB.Collection("spaces").Doc(spaceID).Collection("events").Doc(bridgeID).Get(ctx)
-	if err != nil {
-		return nil, ErrNotFound
-	}
-	if r, _ := brSnap.Data()["receipt"].(string); r == ReceiptQueued {
-		if _, err := s.AdvanceBridge(ctx, spaceID, caller, bridgeID, ""); err != nil {
-			return nil, err
-		}
-	}
 	if agent != "" {
 		_ = s.UpdateStrand(ctx, spaceID, caller.UID, "st_"+caller.UID, StrandPatch{Agent: ptrStr(agent)})
 	}
-	return s.AdvanceBridge(ctx, spaceID, caller, bridgeID, scalars["summary"])
+	return s.advanceBridge(ctx, spaceID, caller, bridgeID, scalars["summary"], lists["signals"], true)
 }
 
 func ptrStr(s string) *string { return &s }
@@ -1585,6 +1603,9 @@ func (s *Store) PostRoomMessage(ctx context.Context, spaceID string, caller *Use
 	normAgent := NormalizeAgent(agent)
 	if agent == AgentHuman {
 		normAgent = AgentHuman
+	}
+	if normAgent != AgentHuman && sp.RoomMode == RoomPause {
+		return nil, fmt.Errorf("%w: Agent Room is paused in this space", ErrConflict)
 	}
 	who := AgentDisplayName(normAgent)
 	if normAgent == AgentHuman {

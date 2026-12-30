@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -56,10 +57,6 @@ func (s *Store) Close() error {
 	return nil
 }
 
-func IsNotFound(err error) bool {
-	return status.Code(err) == codes.NotFound || errors.Is(err, ErrNotFound)
-}
-
 func IsAdminEmail(email string) bool {
 	return scrub.NormalizeEmail(email) == config.AdminEmail
 }
@@ -96,6 +93,7 @@ func (s *Store) ListAllowedEmails(ctx context.Context) ([]AllowedEmailDoc, error
 		}
 		var d AllowedEmailDoc
 		if err := doc.DataTo(&d); err != nil {
+			log.Printf("store: decode allowed_emails/%s: %v", doc.Ref.ID, err)
 			continue
 		}
 		if d.Email == "" {
@@ -141,27 +139,33 @@ func (s *Store) RemoveAllowedEmail(ctx context.Context, email string) error {
 			return err
 		}
 	}
-	// Revoke both V2 personal agent_tokens and V3 oauth_tokens belonging to removed email.
+	// Revoke all active V2 agent_tokens and V3 oauth_tokens belonging to removed email.
 	for _, col := range []string{"agent_tokens", "oauth_tokens"} {
-		iter := s.DB.Collection(col).Where("email", "==", norm).Limit(100).Documents(ctx)
-		batch := s.DB.Batch()
-		count := 0
 		for {
-			doc, err := iter.Next()
-			if err == iterator.Done {
+			iter := s.DB.Collection(col).Where("email", "==", norm).Where("revoked", "==", false).Limit(100).Documents(ctx)
+			batch := s.DB.Batch()
+			count := 0
+			for {
+				doc, err := iter.Next()
+				if err == iterator.Done {
+					break
+				}
+				if err != nil {
+					iter.Stop()
+					return err
+				}
+				batch.Update(doc.Ref, []firestore.Update{{Path: "revoked", Value: true}})
+				count++
+			}
+			iter.Stop()
+			if count == 0 {
 				break
 			}
-			if err != nil {
-				iter.Stop()
-				return err
-			}
-			batch.Update(doc.Ref, []firestore.Update{{Path: "revoked", Value: true}})
-			count++
-		}
-		iter.Stop()
-		if count > 0 {
 			if _, err := batch.Commit(ctx); err != nil {
 				return err
+			}
+			if count < 100 {
+				break
 			}
 		}
 	}
@@ -204,6 +208,7 @@ func (s *Store) ListUsers(ctx context.Context) ([]UserDoc, error) {
 		}
 		var u UserDoc
 		if err := doc.DataTo(&u); err != nil {
+			log.Printf("store: decode users/%s: %v", doc.Ref.ID, err)
 			continue
 		}
 		u.UID = doc.Ref.ID
@@ -778,6 +783,7 @@ func (s *Store) ListPackets(ctx context.Context, uid, direction, kind, pStatus, 
 		}
 		var p PacketDoc
 		if err := doc.DataTo(&p); err != nil {
+			log.Printf("store: decode packets/%s: %v", doc.Ref.ID, err)
 			continue
 		}
 		if direction == "inbox" && p.ToUID != uid {

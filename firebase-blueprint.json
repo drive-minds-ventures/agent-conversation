@@ -122,6 +122,7 @@
         "authorUid": { "type": "string", "maxLength": 128 },
         "kind": { "type": "string", "maxLength": 32 },
         "title": { "type": "string", "maxLength": 200 },
+        "summary": { "type": "string", "maxLength": 160 },
         "detail": { "type": "string", "maxLength": 4000 },
         "signals": { "type": "array", "maxItems": 16 },
         "fromStrandId": { "type": "string", "maxLength": 64 },

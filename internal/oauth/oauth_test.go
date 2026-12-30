@@ -3,6 +3,7 @@ package oauth
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -58,5 +59,27 @@ func TestIsWithinGrace(t *testing.T) {
 	}
 	if IsWithinGrace(false, now.Add(10*time.Second), now) {
 		t.Fatal("expected non-revoked token to report false for grace")
+	}
+}
+
+func TestVerifyClientSecretAndDCRLimit(t *testing.T) {
+	hash := "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824" // sha256("hello")
+	if !verifyClientSecret("hello", hash) {
+		t.Fatal("expected matching secret to verify")
+	}
+	if verifyClientSecret("wrong", hash) || verifyClientSecret("hello", "") {
+		t.Fatal("expected mismatched or empty hash to fail")
+	}
+
+	srv := &Server{}
+	req := httptest.NewRequest("POST", "https://relay.example.com/oauth/register", nil)
+	req.RemoteAddr = "203.0.113.10:1234"
+	for i := 0; i < dcrLimitPerHour; i++ {
+		if !srv.allowRegister(req) {
+			t.Fatalf("expected request %d within limit to be allowed", i+1)
+		}
+	}
+	if srv.allowRegister(req) {
+		t.Fatal("expected request over DCR hourly limit to be blocked")
 	}
 }
