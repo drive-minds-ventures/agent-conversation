@@ -99,7 +99,7 @@ export function useSpaceLive(spaceId: string | null, enabled: boolean) {
     );
 
     const unsubEvents = onSnapshot(
-      query(collection(db, "spaces", spaceId, "events"), orderBy("seq", "asc"), limit(300)),
+      query(collection(db, "spaces", spaceId, "events"), orderBy("seq", "desc"), limit(300)),
       (snap) => {
         const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as TimelineEvent));
         const isFirst = initialLoad.current === spaceId;

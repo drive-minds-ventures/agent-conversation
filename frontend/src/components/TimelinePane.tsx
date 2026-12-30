@@ -80,14 +80,14 @@ export function TimelinePane({
                       return <div key={col.id} className="hidden sm:block" />;
                     }
                     return (
-                      <div key={col.id} className="px-0 sm:px-2 py-2 relative z-10">
+                      <div key={col.id} className="px-0 sm:px-2 py-1.5 relative z-10">
                         <button
                           id={`node-${ev.id}`}
                           type="button"
                           onPointerMove={bindSpotlightMove}
                           onClick={() => onSelectNode(ev)}
                           data-selected={selectedNodeId === ev.id ? "true" : "false"}
-                          className={`spec-card pressable w-full text-left rounded-xl p-3.5 enter-up ${
+                          className={`spec-card pressable w-full text-left rounded-xl p-3 enter-up ${
                             isPing ? "node-ping" : ""
                           }`}
                         >
@@ -100,17 +100,24 @@ export function TimelinePane({
                               />
                               {ag.name} · {formatShortTime(ev.createdAt)}
                             </span>
-                            {isBug && (
-                              <span className="px-1.5 py-0.5 rounded ember-pill font-medium">
-                                Bug
-                              </span>
-                            )}
+                            <span className="inline-flex items-center gap-1.5">
+                              {isBug && (
+                                <span className="px-1.5 py-0.5 rounded ember-pill font-medium">
+                                  Bug
+                                </span>
+                              )}
+                              {(ev.detail || (ev.signals && ev.signals.length > 0)) && (
+                                <span className="text-[var(--muted-foreground)] opacity-70">
+                                  Details
+                                </span>
+                              )}
+                            </span>
                           </div>
-                          <div className="mt-1.5 text-sm font-semibold tracking-[-0.015em] text-balance">
+                          <div className="mt-1 text-sm font-semibold tracking-[-0.015em] text-balance line-clamp-2">
                             {ev.title}
                           </div>
                           {ev.detail && (
-                            <p className="mt-1 text-xs text-[var(--muted-foreground)] text-pretty">
+                            <p className="mt-0.5 text-xs text-[var(--muted-foreground)] line-clamp-1">
                               {ev.detail}
                             </p>
                           )}
